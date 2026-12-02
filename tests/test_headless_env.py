@@ -20,9 +20,9 @@ def test_headless_deck_parsing():
     net = FaBPolicyValueNetwork()
     env = HeadlessSelfPlayLoop(net, mcts_sims=2, device="cpu")
 
-    hero, equipment, weapons, main_deck = env._parse_deck("kassai")
+    hero, equipment, weapons, main_deck = env._parse_deck("boltyn")
     assert hero is not None
-    assert "kassai" in hero.get("id", "").lower() or "kassai" in hero.get("name", "").lower()
+    assert "boltyn" in hero.get("id", "").lower() or "boltyn" in hero.get("name", "").lower()
     assert len(equipment) > 0
     assert len(weapons) > 0
     assert len(main_deck) >= 30
@@ -39,7 +39,7 @@ def test_headless_init_state():
     net = FaBPolicyValueNetwork()
     env = HeadlessSelfPlayLoop(net, mcts_sims=2, device="cpu")
 
-    state = env._init_state("kassai", "boltyn")
+    state = env._init_state("jarl", "boltyn")
     assert state.get("playerHealth") == 40
     assert state.get("opponentHealth") == 40
     assert len(state.get("playerHand")) == 4
@@ -54,7 +54,7 @@ def test_headless_play_game_and_vector_integrity():
     net = FaBPolicyValueNetwork()
     env = HeadlessSelfPlayLoop(net, mcts_sims=3, device="cpu")
 
-    trajectory, winner = env.play_game("kassai", "boltyn")
+    trajectory, winner = env.play_game("jarl", "boltyn")
     assert len(trajectory) > 0
     assert winner in (0, 1, 2)
 
@@ -81,7 +81,7 @@ def test_headless_replay_buffer_ingestion():
     net = FaBPolicyValueNetwork()
     env = HeadlessSelfPlayLoop(net, mcts_sims=2, device="cpu")
 
-    trajectory, winner = env.play_game("kassai", "boltyn")
+    trajectory, winner = env.play_game("jarl", "boltyn")
     ingested = buf.ingest_from_memory([(trajectory, winner)])
 
     assert ingested == len(trajectory)

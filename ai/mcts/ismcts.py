@@ -15,6 +15,7 @@ Referência: Cowling, Powley & Whitehouse (2012), IEEE Transactions on Games.
 """
 
 import os
+import random
 import multiprocessing as mp
 import concurrent.futures
 import numpy as np
@@ -24,7 +25,7 @@ from ai.model import FaBPolicyValueNetwork
 from ai.logger import get_logger
 from .node import MCTSNode
 from .standard_mcts import MCTSEngine, _get_c_puct
-from .world_generator import generate_worlds
+from .world_generator import generate_worlds, resample_from_infostate
 from .inference_server import BatchedInferenceServer, RemoteModelProxy
 
 logger = get_logger("mcts")
@@ -793,6 +794,259 @@ class ISMCTSEngine:
             "fallback"        : used_fallback,
         }
 
+        return best_idx, policy_dist, ismcts_log
+
+    def _evaluate_obs_cached(
+        self,
+        state: Any,
+        candidates: Optional[List[Dict[str, Any]]] = None,
+    ) -> Tuple[np.ndarray, float]:
+        """
+        Avalia um estado usando o cache LRU de Observation (`obs.cache_key()`).
+        Como `obs.cache_key()` ignora as cartas ocultas do oponente, estados com a mesma
+        observação pública em mundos determinizados diferentes reutilizam a avaliação em O(1).
+        """
+        k_len = len(candidates) if candidates is not None else 0
+        ck = self._mcts._get_obs_cache_key(state=state) + f":k={k_len}".encode()
+        cached = self._mcts._cache_get(ck)
+        if cached is not None:
+            return cached
+
+        if self._mcts._has_pointer_evaluate_decision():
+            try:
+                from ai.env import build_decision
+                dec = build_decision(state, candidates=candidates, include_pass=(candidates is None))
+                priors, val = self.model.evaluate_decision(dec, device=self.device)
+                res = (np.asarray(priors, dtype=np.float32), float(val))
+                self._mcts._cache_put(ck, res)
+                return res
+            except Exception:
+                pass
+
+        state_vec = FaBPolicyValueNetwork.extract_state_vector(state)
+        priors, val = self._mcts._evaluate(state_vec)
+        res = (np.asarray(priors, dtype=np.float32), float(val))
+        self._mcts._cache_put(ck, res)
+        return res
+
+    def search_single_tree_ismcts(
+        self,
+        state: Dict[str, Any],
+        legal_actions: List[Dict[str, Any]],
+        num_simulations: Optional[int] = None,
+        training_mode: bool = False,
+        max_depth: int = 2,
+    ) -> Tuple[int, np.ndarray, Dict[str, Any]]:
+        """
+        Single-Tree Information Set MCTS baseado em OpenSpiel (open_spiel/algorithms/is_mcts.cc).
+
+        - Mantém uma única árvore sobre conjuntos de informação (root compartilhada).
+        - A cada simulação t, sorteia 1 mundo determinizado `world = resample_from_infostate(state, rng)`.
+        - Incrementa `child.availability_count += 1` para ações disponíveis naquele mundo e seleciona
+          maximizando `child.puct_score(root.visit_count, c_puct, use_availability=True)`.
+        - Simula até `max_depth` com inversão de sinal 2P (`-v`) quando o jogador atuante na folha
+          difere do jogador do nó (resolvendo o Bug B4).
+        - Reutiliza avaliações via cache LRU por `obs.cache_key()`.
+        """
+        num_legal = len(legal_actions)
+        if num_legal == 0:
+            return 0, np.zeros(32, dtype=np.float32), {}
+
+        if num_simulations is None:
+            try:
+                from config.settings import SETTINGS
+                num_simulations = int(getattr(SETTINGS, "ismcts_simulations", 25))
+            except Exception:
+                num_simulations = 25
+        base_simulations_input = int(num_simulations)
+
+        from ai.game_simulator import GameSimulator
+        from ai.mcts.state import ImmutableGameState
+
+        root_priors, root_base_value = self._evaluate_obs_cached(state, candidates=legal_actions)
+
+        root = MCTSNode(prior=1.0)
+        self._mcts._expand(root, legal_actions, root_priors, state=state)
+
+        if training_mode and root.children:
+            self._mcts._add_dirichlet_noise(root, len(root.children) + len(root.pending))
+
+        rng = random.Random()
+        step_count = int(state.get("turnNo", state.get("currentTurn", state.get("step_count", 0))) or 0) if isinstance(state, (dict, ImmutableGameState)) else 0
+        raw_phase = state.get("turnPhase", state.get("phase", "M"))
+        if isinstance(raw_phase, dict) or isinstance(raw_phase, ImmutableGameState):
+            raw_phase = raw_phase.get("turnPhase", "M")
+        root_phase = str(raw_phase or "M").upper()
+
+        for sim_idx in range(max(1, num_simulations)):
+            self._mcts._progressive_widen(root, sim_idx)
+            world = resample_from_infostate(state, rng=rng)
+
+            active_children = [c for k, c in root.children.items() if k >= 0]
+            if not active_children:
+                break
+
+            for child in active_children:
+                child.availability_count += 1
+
+            best_child = max(
+                active_children,
+                key=lambda c: c.puct_score(root.visit_count, c_puct=self.c_puct, use_availability=True),
+            )
+            act_1 = legal_actions[best_child.action_id]
+            act_1_type = str(act_1.get("type", "")).lower()
+            act_1_mode = int(act_1.get("mode", 99) or 99)
+            is_pass_1 = act_1_type in ("pass", "pass_priority", "pass_block", "no_block", "end_turn") or act_1_mode in (99, 100, 101, 31)
+            is_attack_1 = (
+                root_phase == "M"
+                and not is_pass_1
+                and act_1_type not in ("equipment_ability", "weapon_buff", "hero_ability", "pitch", "arsenal")
+                and int(act_1.get("power", act_1.get("attackPower", 1)) or 0) > 0
+            )
+
+            if max_depth >= 2 and is_attack_1:
+                # Nível 1: Declaração do ataque (sem desconto heurístico prematuro)
+                next_world, _ = GameSimulator.simulate_step(
+                    world,
+                    act_1,
+                    with_vector=False,
+                    resolve_combat_heuristically=False,
+                )
+                # Transição 2P para o Defensor (acting_player = 2 != root_player = 1)
+                def_state = ImmutableGameState({
+                    "playerHero": next_world.get("opponentHero", "generic_hero"),
+                    "opponentHero": next_world.get("playerHero", "generic_hero"),
+                    "playerHealth": int(next_world.get("opponentHealth", 40)),
+                    "opponentHealth": int(next_world.get("playerHealth", 40)),
+                    "playerHand": next_world.get("opponentHand", ()),
+                    "opponentHandCount": len(next_world.get("playerHand", ())),
+                    "playerEquipment": next_world.get("opponentEquipment", ()),
+                    "opponentEquipment": next_world.get("playerEquipment", ()),
+                    "playerDiscard": next_world.get("opponentDiscard", ()),
+                    "opponentDiscard": next_world.get("playerDiscard", ()),
+                    "playerPitch": next_world.get("opponentPitch", ()),
+                    "opponentPitch": next_world.get("playerPitch", ()),
+                    "activeChainLink": next_world.get("activeChainLink", ImmutableGameState({})),
+                    "turnPhase": "B",
+                    "turnNo": step_count,
+                })
+                def_actions = GameSimulator.get_fast_legal_actions(def_state)
+                def_priors, def_val = self._evaluate_obs_cached(def_state, candidates=def_actions)
+
+                if not best_child.is_expanded:
+                    self._mcts._expand(best_child, def_actions, def_priors, state=def_state)
+                else:
+                    self._mcts._progressive_widen(best_child, best_child.visit_count)
+
+                def_active = [
+                    gc for k, gc in best_child.children.items()
+                    if k >= 0 and gc.action_id < len(def_actions)
+                ]
+                if def_active:
+                    for gc in def_active:
+                        gc.availability_count += 1
+                    chosen_def_node = max(
+                        def_active,
+                        key=lambda gc: gc.puct_score(best_child.visit_count, c_puct=self.c_puct, use_availability=True),
+                    )
+                    def_act = def_actions[chosen_def_node.action_id]
+                    after_def, _ = GameSimulator.simulate_step(def_state, def_act, with_vector=False)
+                    _, v_leaf_def = self._evaluate_obs_cached(after_def)
+                    # Perspectiva do defensor (player 2): +v_leaf_def
+                    chosen_def_node.visit_count += 1
+                    chosen_def_node.value_sum += float(v_leaf_def)
+                    # Backprop para o atacante (player 1 != player 2): inverte o sinal (-v_leaf_def)!
+                    v_for_root = -float(v_leaf_def)
+                else:
+                    v_for_root = -float(def_val)
+            else:
+                next_world, _ = GameSimulator.simulate_step(world, act_1, with_vector=False)
+                if max_depth >= 2 and not is_pass_1 and root_phase == "M" and int(next_world.get("playerAP", 0) or 0) > 0:
+                    cont_actions = GameSimulator.get_fast_legal_actions(next_world)
+                    cont_priors, cont_val = self._evaluate_obs_cached(next_world, candidates=cont_actions)
+                    if not best_child.is_expanded:
+                        self._mcts._expand(best_child, cont_actions, cont_priors, state=next_world)
+                    cont_active = [
+                        gc for k, gc in best_child.children.items()
+                        if k >= 0 and gc.action_id < len(cont_actions)
+                    ]
+                    if cont_active:
+                        for gc in cont_active:
+                            gc.availability_count += 1
+                        chosen_cont = max(
+                            cont_active,
+                            key=lambda gc: gc.puct_score(best_child.visit_count, c_puct=self.c_puct, use_availability=True),
+                        )
+                        after_cont, _ = GameSimulator.simulate_step(next_world, cont_actions[chosen_cont.action_id], with_vector=False)
+                        _, v_leaf = self._evaluate_obs_cached(after_cont)
+                        chosen_cont.visit_count += 1
+                        chosen_cont.value_sum += float(v_leaf)
+                        v_for_root = float(v_leaf)
+                    else:
+                        v_for_root = float(cont_val)
+                else:
+                    _, v_leaf = self._evaluate_obs_cached(next_world)
+                    v_for_root = float(v_leaf)
+
+            best_child.visit_count += 1
+            best_child.value_sum += v_for_root
+            root.visit_count += 1
+            root.value_sum += v_for_root
+
+        # Agregação da política e log no formato exato de search_ismcts
+        vote_counts: Dict[int, int] = {i: 0 for i in range(num_legal)}
+        q_values: Dict[int, float] = {i: 0.0 for i in range(num_legal)}
+        priors_map: Dict[int, float] = {i: 0.0 for i in range(num_legal)}
+
+        for act_idx, child in root.children.items():
+            if 0 <= act_idx < num_legal:
+                vote_counts[act_idx] = int(child.visit_count)
+                q_values[act_idx] = float(child.q_value)
+                priors_map[act_idx] = float(child.prior)
+
+        total_votes = sum(vote_counts.values())
+        policy_dist = np.zeros(32, dtype=np.float32)
+        if total_votes > 0:
+            for idx, votes in vote_counts.items():
+                act_mode = int(legal_actions[idx].get("mode", 99) or 99)
+                slot_idx = legal_actions[idx].get("slot_idx", legal_actions[idx].get("idx"))
+                if act_mode == 27 and slot_idx is not None:
+                    dist_idx = int(slot_idx) % 32
+                else:
+                    dist_idx = min(act_mode, 31) if act_mode < 32 else (act_mode % 32)
+                policy_dist[dist_idx] += votes / total_votes
+
+        best_idx = self._mcts._select_action(root, legal_actions, training_mode, step_count=step_count)
+        best_votes = vote_counts.get(best_idx, 0)
+        confidence = best_votes / total_votes if total_votes > 0 else 0.0
+
+        action_names = [a.get("name", str(i)) for i, a in enumerate(legal_actions)]
+        chosen_name = action_names[best_idx] if best_idx < len(action_names) else str(best_idx)
+        level1_summary = {
+            action_names[i]: {
+                "action_id": i,
+                "votes": vote_counts.get(i, 0),
+                "mean_q": round(q_values.get(i, 0.0), 4),
+                "mean_prior": round(priors_map.get(i, 0.0), 4),
+            }
+            for i in range(num_legal)
+        }
+
+        ismcts_log = {
+            "worlds_sampled": int(num_simulations),
+            "num_simulations": int(num_simulations),
+            "base_simulations": base_simulations_input,
+            "candidates": action_names,
+            "votes": {action_names[i]: vote_counts.get(i, 0) for i in range(num_legal)},
+            "chosen": chosen_name,
+            "chosen_idx": best_idx,
+            "confidence": round(confidence, 4),
+            "mcts_value_root": round(float(root_base_value), 4),
+            "total_votes": total_votes,
+            "level1_summary": level1_summary,
+            "concurrency_mode": "single_tree",
+            "fallback": False,
+        }
         return best_idx, policy_dist, ismcts_log
 
     # ── Helpers internos ──────────────────────────────────────────

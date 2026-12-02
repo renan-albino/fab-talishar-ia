@@ -3,6 +3,7 @@ import json
 from ai.equipment_learning import get_equipment_learning_engine
 from ai.turn_order_learning import get_turn_order_learner
 from ai.common.schemas import clean_int_value as safe_int, clean_list_value as safe_list
+from ai.logger import get_logs_dir
 
 def track_tick_health_and_damage(client, state: dict, my_h: int, opp_h: int):
     """Atualiza métricas de dano causado e recebido e dispara badge de avaliação no chat."""
@@ -247,9 +248,10 @@ def finalize_match(client, state: dict, turn: int, my_h: int, opp_h: int, is_sta
         winner_str = "Empate"
 
     if client.role == "host" or is_vs_human or client.player_id == 1:
+        logs_dir = get_logs_dir()
         try:
-            p1_d_file = f"logs/{client.room_id}_host_deck.txt"
-            p2_d_file = f"logs/{client.room_id}_join_deck.txt"
+            p1_d_file = os.path.join(logs_dir, f"{client.room_id}_host_deck.txt")
+            p2_d_file = os.path.join(logs_dir, f"{client.room_id}_join_deck.txt")
             if is_vs_human:
                 human_hero_raw = state.get("opponentHero") if client.player_id == 2 else state.get("theirHero")
                 if not human_hero_raw:
@@ -321,7 +323,8 @@ def finalize_match(client, state: dict, turn: int, my_h: int, opp_h: int, is_sta
                 f"• Decisões Coletadas para Treino: {trajectory_samples_count} amostras\n"
                 f"═══════════════════════════════════════════════\n"
             )
-            with open(f"logs/{client.room_id}_summary.log", "w", encoding="utf-8") as f:
+            os.makedirs(logs_dir, exist_ok=True)
+            with open(os.path.join(logs_dir, f"{client.room_id}_summary.log"), "w", encoding="utf-8") as f:
                 f.write(summary_text)
         except Exception as e:
             client.log(f"[ERRO SUMMARY] {e}")

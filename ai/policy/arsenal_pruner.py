@@ -18,6 +18,9 @@ def select_arsenal_card(engine: Any, state: dict) -> Optional[Tuple[str, str]]:
     Portanto, colocar cartas de recurso (R), gemas ou pitch puro no Arsenal tranca o slot.
     Se nenhuma carta for taticamente vantajosa ou todas forem recursos, retorna None (passar).
     """
+    engine.last_arsenal_policy_dist = None
+    engine.last_arsenal_candidates = []
+    engine.last_arsenal_chosen_slot_idx = 0
     hand = state.get("playerHand", [])
     if not hand:
         return None
@@ -42,7 +45,7 @@ def select_arsenal_card(engine: Any, state: dict) -> Optional[Tuple[str, str]]:
     cards_db = _get_cards_db()
     valid_candidates = []
 
-    for c in hand:
+    for idx, c in enumerate(hand):
         info = engine.extract_card_info(c)
         c_name = info["name"].lower()
         c_id = info["actionDataOverride"] or info["name"]
@@ -58,7 +61,15 @@ def select_arsenal_card(engine: Any, state: dict) -> Optional[Tuple[str, str]]:
 
         # Só considera cartas com score positivo (vantajosas de verdade para o próximo turno)
         if score > 0:
-            valid_candidates.append((score, info["name"], c_id))
+            valid_candidates.append({
+                "type": "arsenal",
+                "idx": idx,
+                "slot_idx": idx,
+                "name": info["name"],
+                "card_id": c_id,
+                "mode": 4,
+                "score": float(score),
+            })
 
     if not valid_candidates:
         # ── 2. Modo Cavar (Digging Mode) Dinâmico pelo Intelecto (CR 4.3.2, CR 4.4.3f) ───
@@ -84,7 +95,7 @@ def select_arsenal_card(engine: Any, state: dict) -> Optional[Tuple[str, str]]:
         digging_min_cards = max(2, hero_intellect - 1)
         if len(hand) >= digging_min_cards:
             dig_candidates = []
-            for c in hand:
+            for idx, c in enumerate(hand):
                 info = engine.extract_card_info(c)
                 c_name = info["name"].lower()
                 c_id = info["actionDataOverride"] or info["name"]
@@ -109,17 +120,53 @@ def select_arsenal_card(engine: Any, state: dict) -> Optional[Tuple[str, str]]:
                 if is_pure_gem:
                     dig_score -= 100.0
 
-                dig_candidates.append((dig_score, info["name"], c_id))
+                dig_candidates.append({
+                    "type": "arsenal",
+                    "idx": idx,
+                    "slot_idx": idx,
+                    "name": info["name"],
+                    "card_id": c_id,
+                    "mode": 4,
+                    "score": float(dig_score),
+                })
 
             if dig_candidates:
-                dig_candidates.sort(key=lambda x: x[0], reverse=True)
+                dig_candidates.sort(key=lambda x: x["score"], reverse=True)
+                engine.last_arsenal_candidates = list(dig_candidates)
                 best_dig = dig_candidates[0]
-                return best_dig[1], best_dig[2]
+                engine.last_arsenal_chosen_slot_idx = best_dig["slot_idx"]
+                return best_dig["name"], best_dig["card_id"]
 
         # Se tem 1 ou 2 recursos na mão, NÃO ARSENALA:
         # Mantém para pitch no próximo turno e compra cartas até o intelecto normalmente
         return None
 
-    valid_candidates.sort(key=lambda x: x[0], reverse=True)
-    best = valid_candidates[0]
-    return best[1], best[2]
+    ars_dicts = list(valid_candidates)
+    if len(ars_dicts) > 1 and getattr(engine, "num_mcts_sims", 0) > 0 and getattr(engine, "model", None) is not None:
+        try:
+            import numpy as np
+            from ai.env.decision import build_decision
+            decision = build_decision(state, ars_dicts, phase="ARS", player_id=getattr(engine, "player_id", 1))
+            if hasattr(engine.model, "evaluate_decision"):
+                try:
+                    eval_res = engine.model.evaluate_decision(decision, str(getattr(engine, "device", "cpu")))
+                except TypeError:
+                    eval_res = engine.model.evaluate_decision(decision)
+                probs = np.asarray(eval_res[0] if isinstance(eval_res, tuple) else eval_res, dtype=np.float32).reshape(-1)
+                for c_i, item in enumerate(ars_dicts):
+                    if c_i < len(probs):
+                        item["score"] += float(probs[c_i]) * 10.0
+                pol_32 = np.zeros(32, dtype=np.float32)
+                pol_32[:min(32, len(probs))] = probs[:32]
+                s = float(pol_32.sum())
+                if s > 1e-8:
+                    pol_32 /= s
+                engine.last_arsenal_policy_dist = pol_32
+        except Exception:
+            pass
+
+    ars_dicts.sort(key=lambda x: x["score"], reverse=True)
+    engine.last_arsenal_candidates = ars_dicts
+    best = ars_dicts[0]
+    engine.last_arsenal_chosen_slot_idx = best["slot_idx"]
+    return best["name"], best["card_id"]

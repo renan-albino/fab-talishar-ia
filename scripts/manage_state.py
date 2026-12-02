@@ -16,6 +16,7 @@ Comandos:
 import os
 import sys
 import json
+import shutil
 import tarfile
 import argparse
 from datetime import datetime
@@ -441,12 +442,15 @@ def clean_training_state(
     include_buffer: bool = True,
     include_metrics: bool = True,
     include_sim2real: bool = True,
-    backup_path: str = None
+    include_checkpoints: bool = False,
+    include_logs: bool = False,
+    backup_path: str = None,
+    include_games: bool = False
 ) -> dict:
     """
     Limpa de forma atômica e segura os artefatos de treinamento (replay buffer,
-    métricas/épocas e anomalias de divergência Sim2Real), opcionalmente criando
-    um backup consolidado em .tar.gz antes da remoção.
+    métricas/épocas, anomalias Sim2Real e, opcionalmente, checkpoints e logs antigos),
+    criando um backup compacto em .tar.gz antes da remoção quando solicitado.
     """
     print("==================================================")
     print("   LIMPEZA E RESET DO ESTADO DE TREINAMENTO      ")
@@ -459,6 +463,9 @@ def clean_training_state(
         "metrics_reset": False,
         "sim2real_log_cleared": False,
         "sim2real_db_records_cleared": 0,
+        "checkpoints_cleared": 0,
+        "logs_cleared": 0,
+        "exceptions_cleared": 0,
     }
 
     files_to_backup = []
@@ -468,7 +475,11 @@ def clean_training_state(
     trajectories_dir = os.path.join(DATA_DIR, "trajectories")
     metrics_file = os.path.join(DATA_DIR, "training_metrics.json")
     stats_file = os.path.join(DATA_DIR, "training_stats.json")
-    sim2real_log = os.path.join(BASE_DIR, "logs", "sim2real_anomalies.jsonl")
+    logs_dir = os.path.join(BASE_DIR, "logs")
+    sim2real_log = os.path.join(logs_dir, "sim2real_anomalies.jsonl")
+    ckpt_dir = os.path.join(DATA_DIR, "checkpoints")
+    teacher_ckpt = os.path.join(ckpt_dir, "teacher_latest.pt")
+    model_latest = os.path.join(DATA_DIR, "model_latest.pt")
 
     if include_buffer and os.path.exists(buffer_file):
         files_to_backup.append((buffer_file, "data/replay_buffer.npz"))
@@ -486,6 +497,13 @@ def clean_training_state(
     if include_sim2real and os.path.exists(sim2real_log):
         files_to_backup.append((sim2real_log, "logs/sim2real_anomalies.jsonl"))
 
+    # Backup compacto apenas dos pesos principais atuais (nunca milhares de teacher_epoch_*.pt)
+    if include_checkpoints:
+        if os.path.exists(teacher_ckpt):
+            files_to_backup.append((teacher_ckpt, "data/checkpoints/teacher_latest.pt"))
+        if os.path.exists(model_latest):
+            files_to_backup.append((model_latest, "data/model_latest.pt"))
+
     # 2. Realizar Backup se solicitado
     if backup and files_to_backup:
         backups_dir = os.path.join(DATA_DIR, "backups")
@@ -502,7 +520,7 @@ def clean_training_state(
     elif backup:
         print("  [*] Nenhum arquivo existente para backup.")
 
-    # 3. Limpeza do Replay Buffer e Trajetórias
+    # 3. Limpeza do Replay Buffer, Trajetórias e Arquivos Órfãos
     if include_buffer:
         if os.path.exists(buffer_file):
             try:
@@ -512,9 +530,12 @@ def clean_training_state(
             except Exception as e:
                 print(f"  ✗ Falha ao remover replay_buffer.npz: {e}")
 
-        # Limpar arquivos órfãos de salvamento temporário (*.tmp.npz)
         for fname in os.listdir(DATA_DIR):
-            if fname.startswith("replay_buffer.npz.") and fname.endswith(".tmp.npz"):
+            if (
+                (fname.startswith("replay_buffer") and fname.endswith(".npz"))
+                or (fname.startswith("test_") and fname.endswith(".lock"))
+                or fname == "replay_buffer.npz.lock"
+            ):
                 try:
                     os.remove(os.path.join(DATA_DIR, fname))
                 except Exception:
@@ -586,6 +607,76 @@ def clean_training_state(
         except Exception as e:
             print(f"  ✗ Falha ao expurgar tabela sim2real_anomalies do SQLite: {e}")
 
+    # 6. Limpeza de Checkpoints Antigos (teacher_epoch_*.pt, gen_*.pt, model_latest.pt, .bak)
+    if include_checkpoints:
+        ckpts_removed = 0
+        if os.path.exists(ckpt_dir):
+            for fname in os.listdir(ckpt_dir):
+                if fname.endswith((".pt", ".bak", ".lock")):
+                    try:
+                        os.remove(os.path.join(ckpt_dir, fname))
+                        ckpts_removed += 1
+                    except Exception:
+                        pass
+        for fname in ("model_latest.pt", "model_latest.pt.lock", "model_latest.pt.corrupted.bak"):
+            fpath = os.path.join(DATA_DIR, fname)
+            if os.path.exists(fpath):
+                try:
+                    os.remove(fpath)
+                    ckpts_removed += 1
+                except Exception:
+                    pass
+        summary["checkpoints_cleared"] = ckpts_removed
+        print(f"  ✓ {ckpts_removed} arquivo(s) de checkpoint/lock removidos de data/checkpoints/ e data/")
+
+    # 7. Limpeza de Logs Antigos e Dumps de Exceção
+    if include_logs and os.path.exists(logs_dir):
+        logs_removed = 0
+        exceptions_removed = 0
+        for fname in os.listdir(logs_dir):
+            fpath = os.path.join(logs_dir, fname)
+            if os.path.isdir(fpath):
+                if fname == "exceptions":
+                    for ef in os.listdir(fpath):
+                        ep = os.path.join(fpath, ef)
+                        if os.path.isfile(ep):
+                            try:
+                                os.remove(ep)
+                                exceptions_removed += 1
+                            except Exception:
+                                pass
+                continue
+            if fname == "dashboard.log":
+                # Trunca in-place para não quebrar descritor aberto pelo dashboard Streamlit
+                try:
+                    with open(fpath, "w", encoding="utf-8") as df:
+                        df.write("")
+                except Exception:
+                    pass
+                continue
+            if fname.endswith((".log", ".json", ".jsonl", ".txt")):
+                try:
+                    os.remove(fpath)
+                    logs_removed += 1
+                except Exception:
+                    pass
+        summary["logs_cleared"] = logs_removed
+        summary["exceptions_cleared"] = exceptions_removed
+        print(f"  ✓ {logs_removed} arquivo(s) de log e {exceptions_removed} dumps de exceção removidos em logs/")
+
+    # 8. Limpeza das partidas acumuladas em Talishar/Games/ (GetGameList.php varre todas as pastas)
+    if include_games:
+        games_dir = os.path.join(BASE_DIR, "Talishar", "Games")
+        games_removed = 0
+        if os.path.isdir(games_dir):
+            for fname in os.listdir(games_dir):
+                fpath = os.path.join(games_dir, fname)
+                if os.path.isdir(fpath):
+                    shutil.rmtree(fpath, ignore_errors=True)
+                    games_removed += 1
+        summary["games_cleared"] = games_removed
+        print(f"  ✓ {games_removed} pasta(s) de partida removidas em Talishar/Games/")
+
     print("--------------------------------------------------")
     print("[OK] Limpeza e reset de estado concluídos com sucesso!")
     print("==================================================")
@@ -608,15 +699,22 @@ def main():
     parser.add_argument("--skip-sim2real", action="store_true", help="Não limpa os registros e logs de divergências Sim2Real")
     parser.add_argument("--skip-metrics", action="store_true", help="Não reseta as épocas e métricas de treinamento")
     parser.add_argument("--skip-buffer", action="store_true", help="Não remove o arquivo de replay buffer")
+    parser.add_argument("--include-checkpoints", action="store_true", help="Remove checkpoints antigos em data/checkpoints/ e data/model_latest.pt")
+    parser.add_argument("--include-logs", action="store_true", help="Remove logs antigos, ismcts_decisions.jsonl e dumps em logs/exceptions/")
+    parser.add_argument("--clean-games", action="store_true", help="Remove pastas de partidas acumuladas em Talishar/Games/")
+    parser.add_argument("--full-reset", action="store_true", help="Reset completo: limpa buffer, métricas, sim2real, checkpoints antigos, logs antigos e Talishar/Games/")
     args = parser.parse_args()
 
-    if args.clean_training:
+    if args.clean_training or args.full_reset or args.clean_games:
         clean_training_state(
             backup=not args.no_backup,
             include_buffer=not args.skip_buffer,
             include_metrics=not args.skip_metrics,
             include_sim2real=not args.skip_sim2real,
+            include_checkpoints=args.include_checkpoints or args.full_reset,
+            include_logs=args.include_logs or args.full_reset,
             backup_path=args.backup_path,
+            include_games=args.clean_games or args.full_reset,
         )
     elif args.init_checkpoint:
         init_checkpoint()

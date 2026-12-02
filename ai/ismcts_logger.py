@@ -31,8 +31,16 @@ import os
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
+from ai.logger import get_logs_dir
+
 
 _DEFAULT_LOG_PATH = os.path.join("logs", "ismcts_decisions.jsonl")
+
+
+def _resolve_log_path(log_path: Optional[str] = None) -> str:
+    if log_path:
+        return log_path
+    return os.environ.get("FAB_ISMCTS_LOG_FILE") or os.path.join(get_logs_dir(), "ismcts_decisions.jsonl")
 
 import numpy as np
 def _json_numpy_default(obj):
@@ -66,12 +74,13 @@ class ISMCTSLogger:
         self,
         room_id: str = "unknown",
         hero: str = "generic",
-        log_path: str = _DEFAULT_LOG_PATH,
+        log_path: Optional[str] = None,
     ):
         self.room_id  = room_id
         self.hero     = hero
-        self.log_path = log_path
-        os.makedirs(os.path.dirname(log_path) if os.path.dirname(log_path) else ".", exist_ok=True)
+        resolved      = _resolve_log_path(log_path)
+        self.log_path = resolved
+        os.makedirs(os.path.dirname(resolved) if os.path.dirname(resolved) else ".", exist_ok=True)
 
     def log(
         self,
@@ -109,15 +118,16 @@ class ISMCTSLogger:
     # ── Conveniência: ler de volta para análise ───────────────────
 
     @staticmethod
-    def load_all(log_path: str = _DEFAULT_LOG_PATH) -> list:
+    def load_all(log_path: Optional[str] = None) -> list:
         """
         Carrega todas as entradas do arquivo JSONL.
         Retorna lista de dicts (vazia se arquivo não existir).
         """
-        if not os.path.exists(log_path):
+        resolved = _resolve_log_path(log_path)
+        if not os.path.exists(resolved):
             return []
         entries = []
-        with open(log_path, "r", encoding="utf-8") as f:
+        with open(resolved, "r", encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
                 if not line:
@@ -129,7 +139,7 @@ class ISMCTSLogger:
         return entries
 
     @staticmethod
-    def tail(log_path: str = _DEFAULT_LOG_PATH, n: int = 10) -> list:
+    def tail(log_path: Optional[str] = None, n: int = 10) -> list:
         """Retorna as últimas `n` entradas do log."""
-        entries = ISMCTSLogger.load_all(log_path)
+        entries = ISMCTSLogger.load_all(_resolve_log_path(log_path))
         return entries[-n:]

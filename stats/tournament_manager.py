@@ -28,12 +28,14 @@ class TournamentManager:
         execution_mode: str = "talishar",
         mcts_sims: int = 3,
         num_rounds: Optional[int] = None,
+        persist: bool = True,
     ):
         self.tournament_name = tournament_name
         self.format_type = format_type.lower()  # "round_robin" ou "swiss"
         self.execution_mode = execution_mode.lower()  # "headless" ou "talishar"
         self.mcts_sims = mcts_sims
         self.num_rounds = num_rounds
+        self.persist = bool(persist)
         self.id = str(uuid.uuid4())[:8]
         self.participants: List[Dict[str, Any]] = []
         self.matches: List[Dict[str, Any]] = []
@@ -42,7 +44,8 @@ class TournamentManager:
         self.completed = False
         self.logs: List[str] = []
         self._headless_model = None
-        os.makedirs(DATA_DIR, exist_ok=True)
+        if self.persist:
+            os.makedirs(DATA_DIR, exist_ok=True)
 
     def log(self, message: str):
         t_str = datetime.now().strftime("%H:%M:%S")
@@ -268,18 +271,19 @@ class TournamentManager:
             match["turns"] = max(1, len(trajectory) // 2)
             match["status"] = "Concluída"
 
-            try:
-                stats_manager.update_match_result(
-                    room_id=f"Tourney_{self.id}_{match_id}",
-                    p1_deck=deck1_id,
-                    p2_deck=deck2_id,
-                    p1_health=match["p1_health"],
-                    p2_health=match["p2_health"],
-                    total_turns=match["turns"],
-                    winner_id=winner_id,
-                )
-            except Exception as e:
-                self.log(f"Aviso ao registrar stats no banco: {e}")
+            if self.persist:
+                try:
+                    stats_manager.update_match_result(
+                        room_id=f"Tourney_{self.id}_{match_id}",
+                        p1_deck=deck1_id,
+                        p2_deck=deck2_id,
+                        p1_health=match["p1_health"],
+                        p2_health=match["p2_health"],
+                        total_turns=match["turns"],
+                        winner_id=winner_id,
+                    )
+                except Exception as e:
+                    self.log(f"Aviso ao registrar stats no banco: {e}")
 
         except Exception as e:
             self.log(f"Erro na simulação headless: {e}")
@@ -355,18 +359,19 @@ class TournamentManager:
             match["p2_health"] = 0
             match["turns"] = 0
 
-            # Atualização do banco de dados/stat_manager para empate/timeout
-            stats_manager.update_match_result(
-                room_id=room_name,
-                p1_deck=deck1_id,
-                p2_deck=deck2_id,
-                p1_health=0,
-                p2_health=0,
-                total_turns=0,
-                winner_id=0,
-                is_invalid_match=True,
-                invalid_reason="Timeout do Torneio"
-            )
+            if self.persist:
+                # Atualização do banco de dados/stat_manager para empate/timeout
+                stats_manager.update_match_result(
+                    room_id=room_name,
+                    p1_deck=deck1_id,
+                    p2_deck=deck2_id,
+                    p1_health=0,
+                    p2_health=0,
+                    total_turns=0,
+                    winner_id=0,
+                    is_invalid_match=True,
+                    invalid_reason="Timeout do Torneio"
+                )
 
         # 5. Atualizar pontuação e ELO dos participantes
         self._update_standings(match)
@@ -460,12 +465,15 @@ class TournamentManager:
         )
         self.is_running = False
         self.completed = True
-        self.save_results()
+        if self.persist:
+            self.save_results()
         self.log(f"Torneio '{self.tournament_name}' finalizado com sucesso!")
 
     def save_results(self):
         """Salva a tabela de classificação e histórico de confrontos em JSON."""
         self._calculate_tie_breakers()
+        if not self.persist:
+            return
         standings = sorted(
             self.participants,
             key=lambda x: (x["points"], x.get("buchholz", 0.0), x.get("sonneborn_berger", 0.0), x["elo"]),
@@ -480,6 +488,7 @@ class TournamentManager:
             "standings": standings,
             "matches": self.matches,
         }
+        os.makedirs(os.path.dirname(TOURNAMENT_RESULTS_FILE) or ".", exist_ok=True)
         with open(TOURNAMENT_RESULTS_FILE, "w", encoding="utf-8") as f:
             json.dump(results, f, indent=2, ensure_ascii=False)
         self.log(f"Resultados salvos em {TOURNAMENT_RESULTS_FILE}.")

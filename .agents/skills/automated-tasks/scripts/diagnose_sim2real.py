@@ -25,7 +25,7 @@ def load_anomalies(limit: int, hero: Optional[str], anomaly_type: Optional[str])
     if rows:
         return rows
 
-    jsonl_path = os.path.join(ROOT_DIR, "logs", "sim2real_anomalies.jsonl")
+    jsonl_path = os.environ.get("FAB_SIM2REAL_LOG_FILE") or os.path.join(ROOT_DIR, "logs", "sim2real_anomalies.jsonl")
     if not os.path.exists(jsonl_path):
         return []
 

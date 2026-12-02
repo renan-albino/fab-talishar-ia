@@ -12,6 +12,19 @@ import time
 import json
 from typing import List, Any, Optional, Callable
 
+from ai.logger import get_logs_dir
+
+
+def _resolve_logs_dir(base_dir: str = ".", logs_dir: Optional[str] = None) -> str:
+    if logs_dir:
+        return logs_dir
+    env_dir = os.environ.get("FAB_LOGS_DIR")
+    if env_dir:
+        return env_dir if (os.path.isabs(env_dir) or base_dir in ("", ".")) else os.path.join(base_dir, env_dir)
+    if base_dir in ("", "."):
+        return get_logs_dir()
+    return os.path.join(base_dir, "logs")
+
 
 
 def kill_orphan_bots(pattern: str = "bot_client.py") -> None:
@@ -134,7 +147,7 @@ def get_active_pids(active_procs: List[Any], proc_lock: Optional[threading.Lock]
     return pids
 
 
-def get_room_telemetry(room_id: str, base_dir: str = ".") -> dict:
+def get_room_telemetry(room_id: str, base_dir: str = ".", logs_dir: Optional[str] = None) -> dict:
     """
     Lê a telemetria atual da sala (Game ID do Talishar, turno, HPs dos jogadores e status).
     Retorna dicionário com:
@@ -146,8 +159,9 @@ def get_room_telemetry(room_id: str, base_dir: str = ".") -> dict:
         status: str
         phase: str
     """
+    resolved_logs_dir = _resolve_logs_dir(base_dir, logs_dir)
     game_id = None
-    gid_path = os.path.join(base_dir, "logs", f"{room_id}_game_id.txt")
+    gid_path = os.path.join(resolved_logs_dir, f"{room_id}_game_id.txt")
     if os.path.exists(gid_path):
         try:
             with open(gid_path, "r", encoding="utf-8") as f:
@@ -164,7 +178,7 @@ def get_room_telemetry(room_id: str, base_dir: str = ".") -> dict:
     phase = ""
 
     # Tenta ler do metrics do Bot1
-    b1_path = os.path.join(base_dir, "logs", f"{room_id}_Bot1.json")
+    b1_path = os.path.join(resolved_logs_dir, f"{room_id}_Bot1.json")
     if os.path.exists(b1_path):
         try:
             with open(b1_path, "r", encoding="utf-8") as f:
@@ -180,7 +194,7 @@ def get_room_telemetry(room_id: str, base_dir: str = ".") -> dict:
 
     # Se não achou no Bot1, tenta Bot2
     if turn is None:
-        b2_path = os.path.join(base_dir, "logs", f"{room_id}_Bot2.json")
+        b2_path = os.path.join(resolved_logs_dir, f"{room_id}_Bot2.json")
         if os.path.exists(b2_path):
             try:
                 with open(b2_path, "r", encoding="utf-8") as f:
@@ -205,11 +219,11 @@ def get_room_telemetry(room_id: str, base_dir: str = ".") -> dict:
     }
 
 
-def get_room_summary_info(room_id: str, base_dir: str = ".") -> dict:
+def get_room_summary_info(room_id: str, base_dir: str = ".", logs_dir: Optional[str] = None) -> dict:
     """
     Lê os dados consolidados de uma sala a partir de seu summary.log (quando concluída).
     """
-    summary_file = os.path.join(base_dir, "logs", f"{room_id}_summary.log")
+    summary_file = os.path.join(_resolve_logs_dir(base_dir, logs_dir), f"{room_id}_summary.log")
     winner = None
     duration = None
     p1_hp = None
@@ -308,13 +322,14 @@ def wait_for_processes(
             # Processo ainda ativo: verificar atividade por logs se room_ids informado
             if room_ids and idx < len(room_ids):
                 r_id = room_ids[idx]
+                logs_dir = get_logs_dir()
                 curr_size = 0
                 for log_file in (
-                    f"logs/{r_id}_match_feed.log",
-                    f"logs/{r_id}_Bot1_debug.log",
-                    f"logs/{r_id}_Bot2_debug.log",
-                    f"logs/{r_id}_Bot1.json",
-                    f"logs/{r_id}_Bot2.json",
+                    os.path.join(logs_dir, f"{r_id}_match_feed.log"),
+                    os.path.join(logs_dir, f"{r_id}_Bot1_debug.log"),
+                    os.path.join(logs_dir, f"{r_id}_Bot2_debug.log"),
+                    os.path.join(logs_dir, f"{r_id}_Bot1.json"),
+                    os.path.join(logs_dir, f"{r_id}_Bot2.json"),
                 ):
                     if os.path.exists(log_file):
                         try:

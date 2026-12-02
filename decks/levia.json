@@ -15,19 +15,19 @@
       "total": 1
     },
     {
-      "identifier": "embraforged_gauntlet",
+      "identifier": "crown_of_providence",
       "total": 1
     },
     {
-      "identifier": "fyendals_spring_tunic",
-      "total": 1
-    },
-    {
-      "identifier": "hex_gauntlet",
+      "identifier": "gauntlets_of_tyrannical_rex",
       "total": 1
     },
     {
       "identifier": "hexagore_the_death_hydra",
+      "total": 1
+    },
+    {
+      "identifier": "hooves_of_the_shadowbeast",
       "total": 1
     },
     {
@@ -39,10 +39,6 @@
       "total": 1
     },
     {
-      "identifier": "ravenous_meataxe",
-      "total": 1
-    },
-    {
       "identifier": "savage_sash",
       "total": 1
     },
@@ -51,20 +47,24 @@
       "total": 1
     },
     {
+      "identifier": "scowling_flesh_bag",
+      "total": 1
+    },
+    {
       "identifier": "skullhorn",
       "total": 1
     },
     {
-      "identifier": "beckoning_hunger_red",
+      "identifier": "blood_harvest",
       "total": 3
+    },
+    {
+      "identifier": "boneyard_marauder_red",
+      "total": 1
     },
     {
       "identifier": "cleave_the_heavens_red",
       "total": 3
-    },
-    {
-      "identifier": "dam_the_shadowake_red",
-      "total": 2
     },
     {
       "identifier": "dread_screamer_red",
@@ -72,55 +72,55 @@
     },
     {
       "identifier": "endless_maw_red",
-      "total": 1
+      "total": 3
     },
     {
       "identifier": "feeding_frenzy_red",
       "total": 3
     },
     {
+      "identifier": "graveling_growl_red",
+      "total": 2
+    },
+    {
       "identifier": "rumbling_hunger_red",
-      "total": 1
+      "total": 3
     },
     {
       "identifier": "shadowrealm_horror_red",
       "total": 3
     },
     {
+      "identifier": "soul_cleaver_red",
+      "total": 2
+    },
+    {
       "identifier": "beast_within_yellow",
-      "total": 3
+      "total": 2
     },
     {
       "identifier": "bloodrush_bellow_yellow",
       "total": 3
     },
     {
-      "identifier": "consuming_lash_yellow",
-      "total": 3
+      "identifier": "dam_the_shadowake_yellow",
+      "total": 1
     },
     {
       "identifier": "engulfing_shadows_yellow",
-      "total": 2
+      "total": 3
     },
     {
       "identifier": "fallen_herald_yellow",
       "total": 3
     },
     {
-      "identifier": "vigorous_smashup_yellow",
-      "total": 3
-    },
-    {
-      "identifier": "back_alley_breakline_blue",
+      "identifier": "graveling_growl_yellow",
       "total": 1
     },
     {
       "identifier": "call_to_the_grave_blue",
       "total": 3
-    },
-    {
-      "identifier": "chains_of_mephetis_blue",
-      "total": 2
     },
     {
       "identifier": "cleave_the_heavens_blue",
@@ -139,11 +139,19 @@
       "total": 1
     },
     {
+      "identifier": "dread_screamer_blue",
+      "total": 2
+    },
+    {
       "identifier": "goremass_summoning_blue",
-      "total": 3
+      "total": 1
     },
     {
       "identifier": "pull_from_beyond_blue",
+      "total": 3
+    },
+    {
+      "identifier": "rites_of_nightfall_blue",
       "total": 3
     },
     {
@@ -156,10 +164,6 @@
     },
     {
       "identifier": "wrecker_romp_blue",
-      "total": 3
-    },
-    {
-      "identifier": "blood_harvest",
       "total": 3
     }
   ],

@@ -3,6 +3,7 @@ import time
 import json
 from ai.talishar_api import DEFAULT_BACKEND_URL
 from ai.turn_order_learning import get_turn_order_learner
+from ai.logger import get_logs_dir
 
 TALISHAR_API_URL = DEFAULT_BACKEND_URL
 
@@ -130,7 +131,7 @@ def wait_in_lobby_and_start(client) -> bool:
 def wait_for_opponent_and_start(client) -> bool:
     """Lado Host aguardando Jogador 2 no lobby, dado, sideboard e início da partida."""
     client.log(f"[HOST] Aguardando Jogador 2 entrar na sala #{client.game_id}...")
-    p2_flag = f"logs/{client.room_id}_p2_ready.txt"
+    p2_flag = os.path.join(get_logs_dir(), f"{client.room_id}_p2_ready.txt")
     first_player_chosen = False
     sideboard_sent = False
     sideboard_fail_count = 0
@@ -196,9 +197,10 @@ def wait_for_opponent_and_start(client) -> bool:
 
 def setup_game_room(client) -> bool:
     """Configura e conecta a sala para o bot (seja como Host ou Join)."""
+    logs_dir = get_logs_dir()
     if client.role == "host":
         for suffix in ["_game_id.txt", "_p2_ready.txt", "_summary.log"]:
-            stale = f"logs/{client.room_id}{suffix}"
+            stale = os.path.join(logs_dir, f"{client.room_id}{suffix}")
             try:
                 os.remove(stale)
             except FileNotFoundError:
@@ -252,7 +254,8 @@ def setup_game_room(client) -> bool:
             client.player_id = data.get("playerID", 1)
             client.auth_key = data.get("authKey", "")
             
-            with open(f"logs/{client.room_id}_game_id.txt", "w", encoding="utf-8") as f:
+            os.makedirs(logs_dir, exist_ok=True)
+            with open(os.path.join(logs_dir, f"{client.room_id}_game_id.txt"), "w", encoding="utf-8") as f:
                 f.write(client.game_id)
             client.log(f"[HOST SUCESSO] Partida ID #{client.game_id} criada ({client.deck_format.upper()}). AuthKey: {client.auth_key[:8]}...")
             
@@ -261,7 +264,7 @@ def setup_game_room(client) -> bool:
             client.log(f"[ERRO DE CREATE] {e}")
             return False
     else:
-        id_file = f"logs/{client.room_id}_game_id.txt"
+        id_file = os.path.join(logs_dir, f"{client.room_id}_game_id.txt")
         if os.path.exists(id_file):
             with open(id_file, "r", encoding="utf-8") as f:
                 client.game_id = f.read().strip()
@@ -354,7 +357,8 @@ def setup_game_room(client) -> bool:
                             pass
             client.log(f"[JOIN SUCESSO] Entrou na partida #{client.game_id} como Jogador {client.player_id} (Auth: {str(client.auth_key)[:8]}...).")
             
-            with open(f"logs/{client.room_id}_p2_ready.txt", "w", encoding="utf-8") as f:
+            os.makedirs(logs_dir, exist_ok=True)
+            with open(os.path.join(logs_dir, f"{client.room_id}_p2_ready.txt"), "w", encoding="utf-8") as f:
                 f.write("ready")
 
             # Se a partida já estiver em andamento com gamestate gerado, inicia o jogo sem aguardar lobby

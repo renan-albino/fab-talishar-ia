@@ -28,6 +28,7 @@ def main() -> int:
     parser.add_argument("--decks", type=str, default=None, help="Lista de slugs separados por vírgula (ex: jarl,dash_io,kayo,ira).")
     parser.add_argument("--max-decks", type=int, default=4, help="Máximo de decks caso --decks não seja informado (padrão: 4).")
     parser.add_argument("--json", action="store_true", help="Saída estruturada em JSON.")
+    parser.add_argument("--no-persist", action="store_true", help="Não persiste resultados do torneio ou estatísticas em disco.")
     args = parser.parse_args()
 
     tm = TournamentManager(
@@ -36,6 +37,7 @@ def main() -> int:
         execution_mode="headless",
         mcts_sims=args.sims,
         num_rounds=args.rounds,
+        persist=not args.no_persist,
     )
 
     available = tm.load_available_decks(os.path.join(ROOT_DIR, "decks"))

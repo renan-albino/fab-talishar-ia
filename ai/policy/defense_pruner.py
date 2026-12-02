@@ -23,6 +23,9 @@ def select_defense_blocks(engine: Any, state: dict, value_uncertainty: Optional[
     otimizando breakpoints contra On-Hit perigosos, evitando overblocking e preservando
     recursos de contra-ataque.
     """
+    engine.last_defense_policy_dist = None
+    engine.last_defense_candidates = []
+    engine.last_defense_ismcts_log = None
     hand = state.get("playerHand", [])
     my_hp = int(state.get("playerHealth", 20))
     opp_hp = int(state.get("opponentHealth", 20))
@@ -285,7 +288,7 @@ def select_defense_blocks(engine: Any, state: dict, value_uncertainty: Optional[
 
         if score > -100.0 and info["block"] > 0:
             block_candidates.append({
-                "type": "block", "score": score, "idx": idx, "card_id": c_id,
+                "type": "block", "score": score, "idx": idx, "slot_idx": idx, "card_id": c_id,
                 "name": info["name"], "mode": c_action, "block": info["block"],
                 "pitch": info["pitch"], "power": effective_power,
                 "is_equipment": False, "is_hand": True, "cost": hand_cost,
@@ -342,7 +345,7 @@ def select_defense_blocks(engine: Any, state: dict, value_uncertainty: Optional[
 
             c_id = info["actionDataOverride"] or str(a_idx)
             block_candidates.append({
-                "type": "block", "score": score, "idx": a_idx, "card_id": c_id,
+                "type": "block", "score": score, "idx": a_idx, "slot_idx": a_idx, "card_id": c_id,
                 "name": info["name"], "mode": c_action if c_action > 0 else 27,
                 "block": effective_block, "pitch": info["pitch"], "power": effective_power,
                 "from_arsenal": True, "is_arsenal": True, "is_equipment": False, "is_hand": False,
@@ -536,13 +539,14 @@ def select_defense_blocks(engine: Any, state: dict, value_uncertainty: Optional[
         c_id = eq.get("actionDataOverride") or str(eq_idx)
         c_action = eq_action if eq_action > 0 else 3
         block_candidates.append({
-            "type": "block", "score": eq_score, "idx": eq_idx, "card_id": str(c_id),
+            "type": "block", "score": eq_score, "idx": eq_idx, "slot_idx": eq_idx, "card_id": str(c_id),
             "name": info["name"], "mode": c_action,
             "block": effective_block, "pitch": 0, "power": 0,
             "is_equipment": True, "is_hand": False, "cost": eq_cost,
             "is_action": False, "is_phantasm_popper": False,
         })
 
+    engine.last_defense_candidates = list(block_candidates)
     if not block_candidates:
         return []
 
@@ -566,12 +570,44 @@ def select_defense_blocks(engine: Any, state: dict, value_uncertainty: Optional[
     # ── 3.3 Avaliação da Rede Neural Policy-Value e Refinamento ISMCTS ──
     if engine.model is not None and block_candidates:
         try:
-            state_vec = FaBPolicyValueNetwork.extract_state_vector(state, getattr(engine, "player_id", 1))
-            probs, _ = engine.model.predict_state(state_vec, str(engine.device))
-            for item in block_candidates:
-                action_id = int(item.get("mode", 3)) % 32
-                prior_prob = float(probs[action_id]) if action_id < len(probs) else 0.0
-                item["score"] += prior_prob * 10.0
+            import numpy as np
+            from ai.env.decision import build_decision
+            decision = build_decision(state, block_candidates, phase="B", player_id=getattr(engine, "player_id", 1))
+            if hasattr(engine.model, "evaluate_decision"):
+                try:
+                    eval_res = engine.model.evaluate_decision(decision, str(getattr(engine, "device", "cpu")))
+                except TypeError:
+                    eval_res = engine.model.evaluate_decision(decision)
+                probs = np.asarray(eval_res[0] if isinstance(eval_res, tuple) else eval_res, dtype=np.float32).reshape(-1)
+                for c_i, item in enumerate(block_candidates):
+                    prior_prob = float(probs[c_i]) if c_i < len(probs) else 0.0
+                    item["score"] += prior_prob * 10.0
+                pol_32 = np.zeros(32, dtype=np.float32)
+                pol_32[:min(32, len(probs))] = probs[:32]
+                s = float(pol_32.sum())
+                if s > 1e-8:
+                    pol_32 /= s
+                engine.last_defense_policy_dist = pol_32
+            else:
+                state_vec = FaBPolicyValueNetwork.extract_state_vector(state, getattr(engine, "player_id", 1))
+                probs, _ = engine.model.predict_state(state_vec, str(engine.device))
+                pol_32 = np.zeros(32, dtype=np.float32)
+                for c_i, item in enumerate(block_candidates):
+                    slot_i = int(item.get("slot_idx", item.get("idx", c_i)))
+                    if item.get("is_equipment"):
+                        action_id = (10 + (slot_i % 4)) % 32
+                    elif item.get("is_arsenal") or item.get("from_arsenal"):
+                        action_id = (16 + (slot_i % 2)) % 32
+                    else:
+                        action_id = slot_i % 8
+                    prior_prob = float(probs[action_id]) if action_id < len(probs) else 0.0
+                    item["score"] += prior_prob * 10.0
+                    if c_i < 32:
+                        pol_32[c_i] = max(1e-6, prior_prob)
+                s = float(pol_32.sum())
+                if s > 1e-8:
+                    pol_32 /= s
+                engine.last_defense_policy_dist = pol_32
         except Exception:
             pass
 
@@ -581,11 +617,14 @@ def select_defense_blocks(engine: Any, state: dict, value_uncertainty: Optional[
             state.get("opponentHandCount", state.get("theirHandCount", 0))
         )
         if opp_hand_count > 0:
-            best_idx, _, ismcts_log = engine.ismcts.search_ismcts(
+            best_idx, ismcts_dist, ismcts_log = engine.ismcts.search_ismcts(
                 state=state,
                 legal_actions=block_candidates,
                 num_simulations=engine.num_mcts_sims,
             )
+            engine.last_defense_ismcts_log = ismcts_log
+            if ismcts_dist is not None:
+                engine.last_defense_policy_dist = ismcts_dist
             try:
                 engine.ismcts_logger.log(
                     ismcts_log=ismcts_log,

@@ -15,6 +15,7 @@ include_once "Libraries/CacheLibraries.php";
 include_once "includes/MetafyHelper.php";
 include_once "AI/CombatDummy.php";
 include_once "Libraries/HTTPLibraries.php";
+include_once "Libraries/ReplayLibraries.php";
 require_once "Libraries/CoreLibraries.php";
 include_once "./includes/dbh.inc.php";
 include_once "./includes/functions.inc.php";
@@ -87,43 +88,136 @@ $numPass = 0;
 //First we need to parse the game state from the file
 include "ParseGamestate.php";
 
+$replayCommandCountBefore = IsReplay()
+  ? 0
+  : ReplayCommandCount($filepath . "commandfile.txt");
+
+$isReplayAdvance = false;
+$replayUndoHasRecordedResponse = false;
+if (IsReplay()) {
+  $requestedReplayMode = intval($mode);
+  $isReplayAdvance = $requestedReplayMode === 99;
+
+  if (!IsReplayControlMode($requestedReplayMode)) {
+    http_response_code(403);
+    echo "Only replay controls can be used while reviewing a replay.";
+    exit;
+  }
+}
+
+if (IsReplay() && IsReplayControlMode($mode) && ReadReplayFormat($filepath) !== null) {
+  $filename = "./Games/$gameName/replayCommands.txt";
+  $commands = file($filename);
+  if (!is_array($commands)) {
+    http_response_code(500);
+    echo "Replay command index is unavailable.";
+    exit;
+  }
+  $currentPointer = intval(trim($commands[0] ?? "0"));
+
+  $finishReplayStateLoad = static function (string $gamestate, int $pointer) use ($filepath, $filename, &$commands, $gameName): void {
+    file_put_contents($filepath . "gamestate.txt", $gamestate, LOCK_EX);
+    WriteReplayGameLog($filepath, $pointer);
+    WriteGamestateCache($gameName, $gamestate);
+    $currentTime = (int)(microtime(true) * 1000);
+    SetCachePieces($gameName, [2 => $currentTime, 3 => $currentTime]);
+    InvalidateGamestateCache($gameName);
+    GamestateUpdated($gameName);
+  };
+
+  if ((int)$mode === 99) {
+    $pointer = NextReplayStatePointer($filepath, $currentPointer);
+    if ($pointer === null) exit;
+    $gamestate = ReadReplayStateSnapshot($filepath, $pointer);
+    if ($gamestate === null) {
+      http_response_code(409);
+      echo "Replay state verification failed.";
+      exit;
+    }
+
+    $snapshotName = "replayStep_$currentPointer.txt";
+    if (SaveGamestateSnapshot($filepath . $snapshotName)) {
+      RecordReplayStep($filepath, $pointer, $currentPointer);
+    }
+    $commands[0] = "$pointer\r\n";
+    file_put_contents($filename, $commands, LOCK_EX);
+    $finishReplayStateLoad($gamestate, $pointer);
+    exit;
+  }
+
+  if ((int)$mode === 10023) {
+    $history = ReadReplayStepHistory($filepath);
+    $previousPointer = $history[(string)$currentPointer] ?? null;
+    if (!is_int($previousPointer) && !ctype_digit((string)$previousPointer)) exit;
+    $previousPointer = (int)$previousPointer;
+    $gamestate = @file_get_contents($filepath . "replayStep_$previousPointer.txt");
+    if (!is_string($gamestate)) exit;
+    $commands[0] = "$previousPointer\r\n";
+    file_put_contents($filename, $commands, LOCK_EX);
+    $finishReplayStateLoad($gamestate, $previousPointer);
+    exit;
+  }
+
+  // Jump to an exact turn-boundary snapshot.
+  $turnPlayer = $playerID;
+  $turnNumber = $cardID;
+  if (str_contains((string)$cardID, "-")) {
+    [$turnPlayer, $turnNumber] = array_pad(explode("-", (string)$cardID, 3), 2, "");
+  }
+  if ($turnPlayer == 3) $turnPlayer = $mainPlayer;
+  if (!is_numeric($turnPlayer) || !is_numeric($turnNumber)) exit;
+  $turnPlayer = (int)$turnPlayer;
+  $turnNumber = (int)$turnNumber;
+
+  if ($turnNumber === 0) {
+    $pointer = 0;
+    $gamestate = ReadReplayInitialStateSnapshot($filepath);
+  } else {
+    if (!str_contains((string)$cardID, "-")) {
+      foreach ([1, 2] as $candidatePlayer) {
+        if (file_exists($filepath . "turn_$candidatePlayer-$turnNumber" . "_Gamestate.txt")) {
+          $turnPlayer = $candidatePlayer;
+          break;
+        }
+      }
+    }
+    $pointer = null;
+    foreach ($commands as $index => $command) {
+      $params = explode(" ", $command);
+      if (($params[1] ?? "") === "StartTurn" && (int)($params[0] ?? 0) === $turnPlayer && (int)($params[2] ?? -1) === $turnNumber) {
+        $pointer = $index;
+        break;
+      }
+    }
+    $gamestate = ReadReplayTurnSnapshot($filepath, $turnPlayer, $turnNumber);
+  }
+  if (!is_string($gamestate) || !is_int($pointer)) exit;
+  $commands[0] = "$pointer\r\n";
+  file_put_contents($filename, $commands, LOCK_EX);
+  file_put_contents($filepath . "replayStepHistory.json", "{}", LOCK_EX);
+  $finishReplayStateLoad($gamestate, $pointer);
+  exit;
+}
+
+// Backward compatibility for saved command-only replays. New replays take the
+// state-based branch above; legacy ones continue to re-simulate their commands.
 if (IsReplay() && $mode == 99) {
   $filename = "./Games/$gameName/replayCommands.txt";
   $commands = file($filename);
   $currentPointer = intval(trim($commands[0] ?? "0"));
-  $pointer = $currentPointer + 1;
-  $line = $commands[$pointer] ?? "";
-  $params = explode(" ", $line);
+  [$pointer, $params] = NextReplayCommand($commands, $currentPointer);
   $playerID = $params[0] ?? "";
   $mode = $params[1] ?? "";
   $buttonInput = $params[2] ?? "";
   $cardID = $params[3] ?? "";
   $chkCount = $params[4] ?? "0";
   $chkInput = isset($params[5]) ? array_map('trim', explode("|", $params[5])) : [];
-  while (
-    ($mode == "StartTurn" || $playerID != $currentPlayer) &&
-    $pointer < count($commands) - 1
-  ) {
-    ++$pointer;
-    $line = $commands[$pointer] ?? "";
-    $params = explode(" ", $line);
-    $playerID = $params[0] ?? "";
-    $mode = $params[1] ?? "";
-    $buttonInput = $params[2] ?? "";
-    $cardID = $params[3] ?? "";
-    $chkCount = $params[4] ?? "0";
-    $chkInput = isset($params[5]) ? array_map('trim', explode("|", $params[5])) : [];
+  if (intval($mode) === 10000 || intval($mode) === 10003) {
+    $replayUndoHasRecordedResponse = ReplayUndoHasRecordedResponse($commands, $pointer);
   }
-  global $filepath;
   $snapshotName = "replayStep_$currentPointer.txt";
   if (SaveGamestateSnapshot($filepath . $snapshotName)) {
-    $historyFilename = $filepath . "replayStepHistory.json";
-    $history = file_exists($historyFilename)
-      ? json_decode(file_get_contents($historyFilename), true)
-      : [];
-    if (!is_array($history)) $history = [];
-    $history[(string)$pointer] = $currentPointer;
-    file_put_contents($historyFilename, json_encode($history), LOCK_EX);
+    RecordReplayStep($filepath, $pointer, $currentPointer);
   }
   $commands[0] = "$pointer\r\n";
   file_put_contents($filename, $commands);
@@ -177,6 +271,22 @@ if (SaveReplay() && !IsReplay()) {
 
 //Now we can process the command
 ProcessInput($playerID, $mode, $buttonInput, $cardID, $chkCount, $chkInput, false, $inputText);
+
+if ((int)$mode === 100012) {
+  echo json_encode($replaySaveResult ?? [
+    "success" => false,
+    "message" => "Replay could not be saved. Please try again."
+  ]);
+}
+if ((int)$mode === 100023) {
+  echo json_encode($snapshotSaveResult ?? [
+    "success" => false,
+    "message" => "Snapshot could not be saved. Please try again."
+  ]);
+}
+if ((int)$mode === 100025) {
+  echo json_encode($puzzleHintResult ?? ["hint" => null, "index" => 0, "total" => 0]);
+}
 
 // Rematch handling, AI turns, clock accumulation, persistence and backups.
 include "Libraries/GameFinalization.php";

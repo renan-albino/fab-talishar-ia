@@ -4,6 +4,13 @@ import re
 from .slugifier import load_fab_cards_db, BASE_DIR
 from .parser import enrich_deck_metadata, extract_hero_from_deck
 
+CC_LIVING_LEGENDS_SET = {
+    "chane_bound_by_shadow", "chane", "prism_sculptor_of_arc_light", "starvo",
+    "bravo_star_of_the_show", "briar_warden_of_thorns", "briar", "lexi_livewire",
+    "lexi", "oldhim_grandfather_of_eternity", "oldhim", "iyslander_stormbind",
+    "iyslander", "dromai_ash_artist", "dromai",
+}
+
 def get_decks_dir(base_dir: str = None) -> str:
     """Retorna o caminho canônico do diretório raiz decks/ (Project Rule 3)."""
     target_base = base_dir if base_dir is not None else BASE_DIR
@@ -93,6 +100,32 @@ def list_saved_decks(base_dir: str = None) -> list:
         except Exception:
             pass
     return decks
+
+def list_cc_legal_decks(base_dir: str = None) -> list:
+    """Lista decks salvos legais em Classic Constructed (exclui Young e Living Legends, com fallback seguro para testes)."""
+    all_decks = list_saved_decks(base_dir=base_dir)
+    if not all_decks:
+        return []
+    db = load_fab_cards_db()
+
+    def _is_young(hero_slug: str) -> bool:
+        h_low = str(hero_slug or "").lower().strip()
+        if "young" in h_low:
+            return True
+        h_meta = db.get(h_low, {}) if isinstance(db, dict) else {}
+        return "young" in str(h_meta.get("subtype", "")).lower()
+
+    cc_decks = [
+        d for d in all_decks
+        if (str(d.get("format", "")).lower() in ("cc", "compcc", "classic_constructed") or int(d.get("total_cards", 0)) >= 60)
+        and not _is_young(d.get("hero", ""))
+        and str(d.get("hero", "")).lower().strip() not in CC_LIVING_LEGENDS_SET
+    ]
+    if cc_decks:
+        return cc_decks
+
+    non_young = [d for d in all_decks if not _is_young(d.get("hero", ""))]
+    return non_young if non_young else all_decks
 
 def delete_saved_deck(slug: str, base_dir: str = None) -> bool:
     """Remove o arquivo JSON do deck exclusivamente do diretório raiz decks/."""

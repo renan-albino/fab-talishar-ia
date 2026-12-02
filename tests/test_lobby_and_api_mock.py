@@ -1314,7 +1314,7 @@ def test_create_human_vs_bot_match_preserves_external_urls():
         mock_popen.return_value = mock_proc
 
         ext_url = "https://fabrary.net/decks/12345"
-        res = frontend_manager.create_human_vs_bot_match(ext_url, "kassai.json", "blitz")
+        res = frontend_manager.create_human_vs_bot_match(ext_url, "boltyn.json", "blitz")
 
         assert res["success"] is True
         sent_payload = mock_post.call_args[1]["json"]
@@ -1323,5 +1323,5 @@ def test_create_human_vs_bot_match_preserves_external_urls():
 
         bot_cmd = mock_popen.call_args[0][0]
         deck_idx = bot_cmd.index("--deck")
-        assert bot_cmd[deck_idx + 1] == "decks/kassai.json"
+        assert bot_cmd[deck_idx + 1] == "decks/boltyn.json"
 

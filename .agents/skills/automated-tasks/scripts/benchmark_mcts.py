@@ -70,10 +70,10 @@ BENCHMARK_SCENARIOS = [
             "theirHero": "bravo_showstopper",
         },
         "legal_actions": [
-            {"name": "mangle_red", "cost": 4, "mode": 27, "score": 8.5},
-            {"name": "sledge_of_anvilheim", "cost": 4, "mode": 27, "score": 7.0},
-            {"name": "crown_of_seeds", "cost": 1, "mode": 27, "score": 4.0},
-            {"name": "pass", "cost": 0, "mode": 99, "score": 0.0},
+            {"name": "mangle_red", "cost": 4, "mode": 27, "slot_idx": 0, "score": 8.5},
+            {"name": "sledge_of_anvilheim", "cost": 4, "mode": 27, "slot_idx": 1, "score": 7.0},
+            {"name": "crown_of_seeds", "cost": 1, "mode": 27, "slot_idx": 2, "score": 4.0},
+            {"name": "pass", "cost": 0, "mode": 99, "slot_idx": 3, "score": 0.0},
         ],
     },
     {
@@ -95,11 +95,11 @@ BENCHMARK_SCENARIOS = [
             "theirHero": "kassai_of_the_golden_sand",
         },
         "legal_actions": [
-            {"name": "mauvrion_skies_red", "cost": 1, "mode": 27, "score": 9.0},
-            {"name": "rune_flash_red", "cost": 0, "mode": 27, "score": 8.0},
-            {"name": "rosetta_thorn", "cost": 1, "mode": 27, "score": 6.5},
-            {"name": "grasp_of_the_arknight", "cost": 1, "mode": 27, "score": 5.0},
-            {"name": "pass", "cost": 0, "mode": 99, "score": 0.0},
+            {"name": "mauvrion_skies_red", "cost": 1, "mode": 27, "slot_idx": 0, "score": 9.0},
+            {"name": "rune_flash_red", "cost": 0, "mode": 27, "slot_idx": 1, "score": 8.0},
+            {"name": "rosetta_thorn", "cost": 1, "mode": 27, "slot_idx": 2, "score": 6.5},
+            {"name": "grasp_of_the_arknight", "cost": 1, "mode": 27, "slot_idx": 3, "score": 5.0},
+            {"name": "pass", "cost": 0, "mode": 99, "slot_idx": 4, "score": 0.0},
         ],
     }
 ]
@@ -132,6 +132,15 @@ def run_benchmark_for_engine(
         engine = MCTSEngine(model=model, device=device)
         def _execute_search(scen):
             return engine.search(
+                state=scen["state"],
+                legal_actions=scen["legal_actions"],
+                num_simulations=num_simulations
+            )
+        rollouts_per_decision = num_simulations
+    elif engine_type.upper() == "SINGLE_TREE":
+        engine = ISMCTSEngine(model=model, device=device, num_worlds=1)
+        def _execute_search(scen):
+            return engine.search_single_tree_ismcts(
                 state=scen["state"],
                 legal_actions=scen["legal_actions"],
                 num_simulations=num_simulations
@@ -228,7 +237,16 @@ def run_benchmark_headless(
     sims = max(1, min(num_simulations, 8))
     env = HeadlessSelfPlayLoop(model=model, mcts_sims=sims, device=device)
 
-    deck_pairs = [("jarl", "dash_io"), ("kayo", "CYB"), ("verdance", "aurora"), ("oscillio", "ira")]
+    fallback_slugs = ["boltyn", "dorislop", "fang", "huntsman", "jarl", "levia", "viserailixeiro"]
+    try:
+        from deck_manager.repository import list_cc_legal_decks
+        cc_slugs = [d["slug"] for d in list_cc_legal_decks() if d.get("slug")]
+    except Exception:
+        cc_slugs = []
+    if len(cc_slugs) < 2:
+        cc_slugs = fallback_slugs
+
+    deck_pairs = [(cc_slugs[i], cc_slugs[(i + 1) % len(cc_slugs)]) for i in range(len(cc_slugs))]
     total_steps = 0
     t0 = time.perf_counter()
     for i in range(num_games):
@@ -311,14 +329,14 @@ def print_table(
     print(f"{COLOR_BOLD}{COLOR_CYAN}   FaB Talishar AI — Benchmark de Vazão MCTS / ISMCTS (Throughput & Percentis de Latência)                             {COLOR_RESET}")
     print(f"{COLOR_BOLD}{COLOR_CYAN}══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════{COLOR_RESET}\n")
 
-    header = f"{'ENGINE':<8} | {'NN':<5} | {'TH':<3} | {'SIMS':<5} | {'W':<3} | {'DEC':<4} | {'ROLLOUTS/S':<12} | {'DEC/S':<8} | {'MÉDIA':<8} | {'p50':<8} | {'p95':<8}"
+    header = f"{'ENGINE':<11} | {'NN':<5} | {'TH':<3} | {'SIMS':<5} | {'W':<3} | {'DEC':<4} | {'ROLLOUTS/S':<12} | {'DEC/S':<8} | {'MÉDIA':<8} | {'p50':<8} | {'p95':<8}"
     print(header)
     print("-" * len(header))
 
     for r in results:
         nn_str = "Sim" if r["use_nn"] else "Não"
         line = (
-            f"{r['engine']:<8} | "
+            f"{r['engine']:<11} | "
             f"{nn_str:<5} | "
             f"{r['threads']:<3} | "
             f"{r['sims']:<5} | "
@@ -366,8 +384,8 @@ Exemplos de uso:
         "--engine",
         type=str,
         default="both",
-        choices=["both", "mcts", "ismcts"],
-        help="Motor para benchmark: both (padrão), mcts ou ismcts."
+        choices=["both", "mcts", "ismcts", "single_tree"],
+        help="Motor para benchmark: both (padrão), mcts, ismcts ou single_tree."
     )
     parser.add_argument(
         "--sims",

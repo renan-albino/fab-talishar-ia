@@ -1,8 +1,8 @@
-# Roadmap e Currículo de Treinamento Deep RL — FaB 174 Heróis
+# Roadmap e Currículo de Treinamento Deep RL — FaB 187 Heróis
 
 ## 1. Visão Geral e Desafio Dimensional
 
-O Flesh and Blood possui mais de 174 heróis cadastrados entre formatos Blitz, Classic Constructed e formatos casuais. Treinar uma rede neural Policy-Value Dual Head diretamente a partir de pesos aleatórios em todos os heróis simultaneamente gera uma matriz combinatória de mais de $174 \times 174 \approx 30.000$ matchups com dispersão extrema de políticas e colapso de valor.
+O Flesh and Blood possui mais de 187 heróis cadastrados entre formatos Blitz, Classic Constructed e formatos casuais. Treinar uma rede neural Policy-Value Dual Head diretamente a partir de pesos aleatórios em todos os heróis simultaneamente gera uma matriz combinatória de mais de $187 \times 187 \approx 35.000$ matchups com dispersão extrema de políticas e colapso de valor.
 
 Este documento define a estratégia de treinamento em currículo (Curriculum Learning) com 4 fases graduais, a calibração de hiperparâmetros em precisão mista (FP16) e os indicadores de telemetria para prevenção de overfitting contra o solucionador heurístico (`knapsack_solver.py`).
 
@@ -37,8 +37,8 @@ Este documento define a estratégia de treinamento em currículo (Curriculum Lea
   - **Ranger:** `Lexi`, `Azalea`, `Riptide` (Arsenal carregado de flechas, armadilhas).
 - **Duração:** 100 a 250 épocas com checkpoint assíncrono habilitado.
 
-### Fase 4: Full Pool (174 Heróis com Round-Robin Balanceado)
-- **Objetivo:** Generalização total para todos os 174 heróis suportados em `ai/hero_strategies/`.
+### Fase 4: Full Pool (187 Heróis com Round-Robin Balanceado)
+- **Objetivo:** Generalização total para todos os 187 heróis suportados em `ai/hero_strategies/`.
 - **Modo:** Auto-play headless paralelo multithread (`--headless --batched-inference`).
 - **Geração de Dados:** Spooling atômico com priorização por Prioritized Experience Replay (PER via `SumTree`).
 

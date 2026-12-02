@@ -1,0 +1,163 @@
+{
+  "name": "ViseraiLixeiro",
+  "format": "cc",
+  "cards": [
+    {
+      "identifier": "viserai_the_forsaken",
+      "total": 1
+    },
+    {
+      "identifier": "boots_of_omnis_ward",
+      "total": 1
+    },
+    {
+      "identifier": "crown_of_dichotomy",
+      "total": 1
+    },
+    {
+      "identifier": "dread_scythe",
+      "total": 1
+    },
+    {
+      "identifier": "dyadic_carapace",
+      "total": 1
+    },
+    {
+      "identifier": "face_purgatory",
+      "total": 1
+    },
+    {
+      "identifier": "fyendals_spring_tunic",
+      "total": 1
+    },
+    {
+      "identifier": "grasp_of_the_arknight",
+      "total": 1
+    },
+    {
+      "identifier": "quickdodge_flexors",
+      "total": 1
+    },
+    {
+      "identifier": "seven_sin_nebula",
+      "total": 1
+    },
+    {
+      "identifier": "spellbound_creepers",
+      "total": 1
+    },
+    {
+      "identifier": "call_for_backup_red",
+      "total": 3
+    },
+    {
+      "identifier": "cull_red",
+      "total": 3
+    },
+    {
+      "identifier": "cullingsong_gloomblade_red",
+      "total": 3
+    },
+    {
+      "identifier": "deadwood_dirge_red",
+      "total": 3
+    },
+    {
+      "identifier": "demonbound_gloomblade_red",
+      "total": 2
+    },
+    {
+      "identifier": "looking_for_a_scrap_red",
+      "total": 3
+    },
+    {
+      "identifier": "murmuring_gloomblade_red",
+      "total": 2
+    },
+    {
+      "identifier": "plundersong_gloomblade_red",
+      "total": 2
+    },
+    {
+      "identifier": "read_the_runes_red",
+      "total": 1
+    },
+    {
+      "identifier": "sink_below_red",
+      "total": 2
+    },
+    {
+      "identifier": "fallen_herald_yellow",
+      "total": 1
+    },
+    {
+      "identifier": "looking_for_a_scrap_yellow",
+      "total": 3
+    },
+    {
+      "identifier": "runechant_of_lust_yellow",
+      "total": 3
+    },
+    {
+      "identifier": "succumb_to_temptation_yellow",
+      "total": 3
+    },
+    {
+      "identifier": "widespread_destruction_yellow",
+      "total": 3
+    },
+    {
+      "identifier": "arknight_shard_blue",
+      "total": 1
+    },
+    {
+      "identifier": "become_the_arknight_blue",
+      "total": 3
+    },
+    {
+      "identifier": "become_the_shadow_lord_blue",
+      "total": 3
+    },
+    {
+      "identifier": "bloodfrenzy_gloomblade_blue",
+      "total": 3
+    },
+    {
+      "identifier": "demonbound_gloomblade_blue",
+      "total": 3
+    },
+    {
+      "identifier": "dimenxxional_ferryman_blue",
+      "total": 2
+    },
+    {
+      "identifier": "invert_existence_blue",
+      "total": 3
+    },
+    {
+      "identifier": "looking_for_a_scrap_blue",
+      "total": 3
+    },
+    {
+      "identifier": "murmuring_gloomblade_blue",
+      "total": 3
+    },
+    {
+      "identifier": "pull_from_beyond_blue",
+      "total": 3
+    },
+    {
+      "identifier": "usurp_the_shadow_throne_blue",
+      "total": 3
+    },
+    {
+      "identifier": "widespread_annihilation_blue",
+      "total": 3
+    }
+  ],
+  "hero": "viserai_the_forsaken",
+  "hero_name": "Viserai, the Forsaken",
+  "class": "RUNEBLADE",
+  "talents": [],
+  "is_young": false
+}

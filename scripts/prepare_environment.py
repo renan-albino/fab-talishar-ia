@@ -10,7 +10,7 @@ Ações automatizadas:
   2. Sincroniza e aplica patches customizados de `setup_templates/` para `Talishar/` (PHP/APIs)
      e `Talishar-FE/` (React/Vite).
   3. Ajusta permissões de escrita em disco (`chmod 775` em `Talishar/Games/` e `logs/`).
-  4. Extrai e indexa o banco oficial de 10.144 cartas em `data/fab_cards_db.json`.
+  4. Extrai e indexa o banco oficial de cartas em `data/fab_cards_db.json`.
   5. Valida o diretório central exclusivo de baralhos (`decks/`).
   6. Inspeciona os containers Docker do Talishar (Apache, MySQL, Redis) e sobe-os se necessário.
   7. Suporte a flag `--export-templates` para salvar o estado atual do código em `setup_templates/`.
@@ -38,24 +38,17 @@ BACKEND_MAPPINGS = [
     ("docker-compose.yml", "docker-compose.yml"),
     ("APIKeys/APIKeys.php.template", "APIKeys/APIKeys.php.template"),
     ("APIs/AppendGameLog.php", "APIs/AppendGameLog.php"),
-    ("APIs/GetFavoriteDecks.php", "APIs/GetFavoriteDecks.php"),
     ("APIs/JoinGame.php", "APIs/JoinGame.php"),
     ("APIs/CreateGame.php", "APIs/CreateGame.php"),
     ("AI/CombatDummy.php", "AI/CombatDummy.php"),
-    ("Libraries/FormatCodes.php", "Libraries/FormatCodes.php"),
-    ("Libraries/HTTPLibraries.php", "Libraries/HTTPLibraries.php"),
-    ("Libraries/PlayerSettings.php", "Libraries/PlayerSettings.php"),
     ("Libraries/CacheLibraries.php", "Libraries/CacheLibraries.php"),
     ("ProcessInput.php", "ProcessInput.php"),
-    ("CardDictionaries/Outsiders/OUTShared.php", "CardDictionaries/Outsiders/OUTShared.php"),
 ]
 
 FRONTEND_MAPPINGS = [
     ("chatBox/ChessAdvantageTracker.tsx", "src/routes/game/components/elements/chatBox/ChessAdvantageTracker.tsx"),
     ("chatBox/ChessAdvantageTracker.module.css", "src/routes/game/components/elements/chatBox/ChessAdvantageTracker.module.css"),
     ("chatBox/ChatBox.tsx", "src/routes/game/components/elements/chatBox/ChatBox.tsx"),
-    ("lobby/StickyFooter.tsx", "src/routes/game/lobby/components/stickyFooter/StickyFooter.tsx"),
-    ("lobby/LobbyChat.tsx", "src/routes/game/lobby/components/lobbyChat/LobbyChat.tsx"),
     ("components/Header.tsx", "src/components/header/Header.tsx"),
     ("routes.tsx", "src/routes.tsx"),
     ("bannerUnit/AdUnit.tsx", "src/components/bannerUnit/AdUnit.tsx"),
@@ -268,7 +261,7 @@ def check_unmapped_changes():
             for line in res.stdout.splitlines():
                 status = line[:2]
                 fpath = line[3:].strip()
-                if fpath.startswith(("Games/", "HostFiles/", "logs/", "decks", "deck.json", "game/", "fix_and_start", "composer.lock", "data")):
+                if fpath.startswith(("Games/", "HostFiles/", "logs/", "decks", "deck.json", "game/", "fix_and_start", "composer.lock", "data", "scripts/__pycache__", "__pycache__")):
                     continue
                 if (status == "??" or fpath.startswith(("APIs/", "AI/"))) and fpath not in mapped_srcs and not any(src.startswith(fpath) for src in mapped_srcs):
                     unmapped.append(("Backend", fpath))
@@ -283,7 +276,7 @@ def check_unmapped_changes():
             for line in res.stdout.splitlines():
                 status = line[:2]
                 fpath = line[3:].strip()
-                if fpath.startswith(("build/", "dist/", "node_modules/", "package-lock.json")):
+                if fpath.startswith(("build/", "dist/", "node_modules/", "package-lock.json", "__pycache__")):
                     continue
                 if (status == "??" or fpath.startswith("src/")) and fpath not in mapped_srcs and not any(src.startswith(fpath) for src in mapped_srcs):
                     unmapped.append(("Frontend", fpath))

@@ -14,6 +14,7 @@ Melhorias de Pruning (v2):
 
 import math
 import random
+from collections import OrderedDict
 import numpy as np
 import torch
 from typing import Dict, Any, List, Optional, Tuple
@@ -96,6 +97,44 @@ class MCTSEngine:
         self.c_puct             = c_puct if c_puct is not None else _get_c_puct()
         self.single_player_tree = single_player_tree
         self.epoch_ratio        = epoch_ratio
+        try:
+            from config.settings import SETTINGS
+            cache_cap = int(getattr(SETTINGS, "mcts_cache_size", 4096))
+        except Exception:
+            cache_cap = 4096
+        self._obs_cache_capacity: int = max(128, cache_cap)
+        self._obs_eval_cache: OrderedDict[bytes, Tuple[np.ndarray, float]] = OrderedDict()
+        self.last_policy_k: np.ndarray = np.zeros(0, dtype=np.float32)
+
+    def _get_obs_cache_key(
+        self,
+        state: Optional[Any] = None,
+        state_vec: Optional[np.ndarray] = None,
+    ) -> bytes:
+        """Gera chave determinística de cache LRU para uma Observation (independe da mão oculta do oponente)."""
+        if state is not None:
+            try:
+                from ai.env import build_observation
+                return build_observation(state).cache_key()
+            except Exception:
+                pass
+        if state_vec is not None:
+            return np.round(np.asarray(state_vec, dtype=np.float32), 3).tobytes()
+        return b""
+
+    def _cache_put(self, key: bytes, value: Tuple[np.ndarray, float]) -> None:
+        if not key:
+            return
+        self._obs_eval_cache[key] = value
+        self._obs_eval_cache.move_to_end(key)
+        while len(self._obs_eval_cache) > self._obs_cache_capacity:
+            self._obs_eval_cache.popitem(last=False)
+
+    def _cache_get(self, key: bytes) -> Optional[Tuple[np.ndarray, float]]:
+        if not key or key not in self._obs_eval_cache:
+            return None
+        self._obs_eval_cache.move_to_end(key)
+        return self._obs_eval_cache[key]
 
     # ── API pública ────────────────────────────────────────────────
 
@@ -129,6 +168,7 @@ class MCTSEngine:
         """
         num_legal = len(legal_actions)
         if num_legal == 0:
+            self.last_policy_k = np.zeros(0, dtype=np.float32)
             return 0, np.zeros(32, dtype=np.float32)
 
         # ── 1. Avaliar estado raiz ─────────────────────────────────
@@ -157,7 +197,7 @@ class MCTSEngine:
 
         # ── 2. Expandir raiz com Prior Threshold Pruning ──────────
         root = MCTSNode(prior=1.0)
-        self._expand(root, legal_actions, priors)
+        self._expand(root, legal_actions, priors, state=state)
 
         # ── 3. Ruído Dirichlet (treino) ───────────────────────────
         if training_mode and root.children:
@@ -184,6 +224,7 @@ class MCTSEngine:
 
         # ── 7. Distribuição de visitas e seleção de ação ─────────
         policy_dist = np.zeros(32, dtype=np.float32)
+        policy_k = np.zeros(num_legal, dtype=np.float32)
         total_visits = sum(
             c.visit_count for k, c in root.children.items() if k >= 0
         )
@@ -191,14 +232,28 @@ class MCTSEngine:
             active = [k for k in root.children if k >= 0]
             for idx in active:
                 policy_dist[idx % 32] = 1.0 / max(len(active), 1)
+            policy_k.fill(1.0 / num_legal)
         else:
             for idx, child in root.children.items():
-                if idx >= 0 and idx < len(legal_actions):
+                if 0 <= idx < num_legal:
                     act_mode = legal_actions[idx].get("mode", 99)
                     dist_idx = min(act_mode, 31) if act_mode < 32 else (act_mode % 32)
                     policy_dist[dist_idx] += child.visit_count / total_visits
+                    policy_k[idx] = child.visit_count / total_visits
 
-        best_idx = self._select_action(root, legal_actions, training_mode)
+        k_sum = float(policy_k.sum())
+        if k_sum > 0:
+            policy_k /= k_sum
+        else:
+            policy_k.fill(1.0 / num_legal)
+        self.last_policy_k = policy_k
+
+        best_idx = self._select_action(
+            root,
+            legal_actions,
+            training_mode,
+            step_count=int(state.get("turnNo", state.get("currentTurn", state.get("step_count", 0))) or 0) if isinstance(state, (dict, ImmutableGameState)) else 0,
+        )
         return best_idx, policy_dist
 
     # ── Avaliação ──────────────────────────────────────────────────
@@ -320,11 +375,19 @@ class MCTSEngine:
 
     # ── Expansão com Prior Threshold Pruning ───────────────────────
 
+    def _has_pointer_evaluate_decision(self) -> bool:
+        if self.model is None:
+            return False
+        if isinstance(self.model, torch.nn.Module) and hasattr(self.model, "evaluate_decision"):
+            return True
+        return "evaluate_decision" in type(self.model).__dict__
+
     def _expand(
         self,
         node: MCTSNode,
         legal_actions: List[Dict[str, Any]],
         priors: np.ndarray,
+        state: Optional[Any] = None,
     ) -> None:
         """
         Expande o nó com Prior Threshold Pruning e Progressive Widening.
@@ -337,14 +400,47 @@ class MCTSEngine:
         if node.is_expanded:
             return
 
+        active_priors = priors
+        used_pointer_priors = False
+        if state is not None and self._has_pointer_evaluate_decision() and len(legal_actions) > 0:
+            try:
+                from ai.env import build_decision
+                dec = build_decision(state, candidates=legal_actions, include_pass=False)
+                if len(dec.legal_actions) == len(legal_actions):
+                    ck = self._get_obs_cache_key(state=state) + f":k={len(legal_actions)}".encode()
+                    cached = self._cache_get(ck)
+                    if cached is not None and len(cached[0]) == len(legal_actions):
+                        active_priors = cached[0]
+                        used_pointer_priors = True
+                    else:
+                        p_k, v_k = self.model.evaluate_decision(dec, device=self.device)
+                        if isinstance(p_k, np.ndarray) and len(p_k) == len(legal_actions):
+                            active_priors = p_k
+                            used_pointer_priors = True
+                            self._cache_put(ck, (p_k, float(v_k)))
+            except Exception:
+                pass
+        elif isinstance(active_priors, np.ndarray) and len(active_priors) == len(legal_actions) and len(legal_actions) != 32:
+            used_pointer_priors = True
+
         epoch_ratio = float(getattr(self, "epoch_ratio", 0.0))
         shaping_temp = 2.5 + (7.5 * max(0.0, min(1.0, epoch_ratio)))
 
         raw_scores = []
         for idx, action in enumerate(legal_actions):
-            mode = action.get("mode", 99)
-            dist_idx = min(mode, 31) if mode < 32 else (mode % 32)
-            p_neural = max(1e-6, float(priors[dist_idx]))
+            if used_pointer_priors and idx < len(active_priors):
+                p_neural = max(1e-6, float(active_priors[idx]))
+            else:
+                mode = int(action.get("mode", 99) or 99)
+                slot_idx = action.get("slot_idx", action.get("idx", action.get("card_index", None)))
+                if mode == 27 and slot_idx is not None:
+                    try:
+                        dist_idx = int(slot_idx) % max(1, len(active_priors))
+                    except (ValueError, TypeError):
+                        dist_idx = min(mode, 31) if mode < 32 else (mode % 32)
+                else:
+                    dist_idx = min(mode, 31) if mode < 32 else (mode % 32)
+                p_neural = max(1e-6, float(active_priors[dist_idx % max(1, len(active_priors))])) if len(active_priors) > 0 else 1e-6
             t_score  = float(action.get("score", 0.0))
             shaped   = np.log(p_neural) + (t_score / shaping_temp)
             raw_scores.append((idx, shaped, action.get("name", str(idx))))
@@ -481,16 +577,30 @@ class MCTSEngine:
         root: MCTSNode,
         legal_actions: List[Dict[str, Any]],
         training_mode: bool,
+        step_count: int = 0,
     ) -> int:
         active = {k: v for k, v in root.children.items() if k >= 0}
         if not active:
             return 0
         indices = list(active.keys())
-        visits  = np.array([active[i].visit_count for i in indices], dtype=np.float32)
+        visits  = np.array([active[i].visit_count for i in indices], dtype=np.float64)
         if training_mode:
             total = visits.sum()
             if total > 0:
-                return indices[int(np.random.choice(len(indices), p=visits / total))]
+                try:
+                    from config.settings import SETTINGS
+                    decay_steps = int(getattr(SETTINGS, "exploration_decay_steps", 10))
+                except Exception:
+                    decay_steps = 10
+                if step_count > decay_steps:
+                    max_v = visits.max()
+                    visits_scaled = np.power(visits / max_v, 1.0 / 0.15) if max_v > 0 else visits
+                else:
+                    visits_scaled = visits
+                s_total = visits_scaled.sum()
+                if s_total > 0:
+                    probs = visits_scaled / s_total
+                    return indices[int(np.random.choice(len(indices), p=probs))]
         return indices[int(np.argmax(visits))]
 
     @staticmethod

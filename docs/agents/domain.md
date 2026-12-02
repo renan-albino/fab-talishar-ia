@@ -43,7 +43,7 @@ Single-context layout:
 │   ├── policy/              ← attack, defense, pitch, arsenal pruners & engine
 │   ├── mcts/                ← node, standard_mcts, world_generator, ismcts
 │   ├── training/            ← orchestrator, matchup_engine, process_supervisor
-│   ├── hero_strategies/     ← 174 heróis, knapsack_solver, turn_planner
+│   ├── hero_strategies/     ← 187 heróis, knapsack_solver, turn_planner, dual_class
 ├── deck_manager/            ← parser, repository, slugifier, validator
 ├── stats/                   ← elo, storage, sync, deck_names
 └── ui/                      ← dashboard Streamlit decomposto (helpers e tabs/)

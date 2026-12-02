@@ -212,7 +212,7 @@ def test_deck_parser_metadata_enrichment():
 
 def test_multichoose_candidate_ranking():
     """Testa o scoring semântico de candidatos para botões de escolha única e múltipla."""
-    bot = FabBotClient("test_room", "decks/dash_io.json", "host", "TestBot")
+    bot = FabBotClient("test_room", "decks/boltyn.json", "host", "TestBot")
 
     # Candidatos simulados
     candidates = [
@@ -253,7 +253,7 @@ def test_dash_io_strategy_accepts_hand_attacks_kwarg():
 
 def test_multichoose_sink_protects_arsenal_from_cnc():
     """Ao afundar carta com Crown of Providence sob ameaça de Command and Conquer, a carta do Arsenal é priorizada."""
-    bot = FabBotClient("test_room", "decks/dash_io.json", "host", "TestBot")
+    bot = FabBotClient("test_room", "decks/boltyn.json", "host", "TestBot")
 
     state = {
         "promptText": "Choose a card to sink (or Pass)",
@@ -273,7 +273,7 @@ def test_multichoose_sink_protects_arsenal_from_cnc():
 
 def test_multichoose_sink_cycles_worst_card_when_arsenal_safe():
     """Ao afundar carta sem ameaça ao Arsenal, a pior carta da mão é afundada para ciclar (preservando o Arsenal e cartas fortes)."""
-    bot = FabBotClient("test_room", "decks/dash_io.json", "host", "TestBot")
+    bot = FabBotClient("test_room", "decks/boltyn.json", "host", "TestBot")
 
     state = {
         "promptText": "Choose a card to sink (or Pass)",

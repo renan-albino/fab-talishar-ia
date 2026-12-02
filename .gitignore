@@ -1,8 +1,8 @@
 # Ambientes Virtuais
 venv/
 .venv/
-env/
-ENV/
+/env/
+/ENV/
 node_modules/
 
 # Python Cache & Coverage

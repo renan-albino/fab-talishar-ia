@@ -3,23 +3,28 @@ import { useState, useEffect, useRef } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
 import styles from './Header.module.scss';
 import TalisharLogo from '../../img/CoinLogo.png';
+// Menu icons all come from Bootstrap's outline set so they share one stroke
+// weight and optical size.
 import {
   BsPersonFill,
-  BsShieldFillCheck,
-  BsGearFill,
-  BsFillBookFill,
+  BsPerson,
+  BsPersonPlus,
+  BsShieldCheck,
+  BsGear,
+  BsBook,
   BsList,
   BsX,
   BsCollection,
-  BsCollectionPlayFill,
+  BsCollectionPlay,
+  BsClockHistory,
   BsChevronDown,
-  BsPlayFill,
-  BsInfoCircleFill,
+  BsPlayCircle,
+  BsInfoCircle,
   BsFullscreen,
   BsFullscreenExit,
-  BsStars
+  BsStars,
+  BsBoxArrowRight
 } from 'react-icons/bs';
-import { IoLogOut } from 'react-icons/io5';
 import LanguageSelector from 'components/header/LanguageSelector';
 import Footer from 'components/footer/Footer';
 import { useGetPendingRequestsQuery } from 'features/api/apiSlice';
@@ -29,10 +34,33 @@ import SessionRecovery from 'components/SessionRecovery';
 import { AmbientParticles } from 'routes/game/components/elements/ambientParticles/AmbientParticles';
 import { Toaster } from 'react-hot-toast';
 import { useTranslation } from 'react-i18next';
+import { useOutsideClick } from 'hooks/useOutsideClick';
+import { TOAST_OPTIONS } from 'constants/toastOptions';
 
 const Header = () => {
-  const { isLoggedIn, isMod, currentUserName, currentDisplayName, logOut } =
-    useAuth();
+  const {
+    isLoggedIn,
+    isLoading: isAuthLoading,
+    isMod,
+    currentUserName,
+    currentDisplayName,
+    logOut
+  } = useAuth();
+  const [cachedNavigationUser] = useState(() => {
+    try {
+      return localStorage.getItem('talishar_home_last_user_v1');
+    } catch {
+      return null;
+    }
+  });
+  // Navigation links can use the same layout hint as the home page. Route
+  // guards still check real auth before showing any account content.
+  const navigationUserName =
+    isAuthLoading || (isLoggedIn && !currentUserName)
+      ? currentUserName || cachedNavigationUser
+      : isLoggedIn
+      ? currentUserName
+      : null;
   const { data: pendingData } = useGetPendingRequestsQuery(undefined, {
     skip: !isLoggedIn
   });
@@ -69,19 +97,9 @@ const Header = () => {
     }
   };
 
-  useEffect(() => {
-    if (!userDropdownOpen) return;
-    const handleClickOutside = (e: MouseEvent) => {
-      if (
-        userDropdownRef.current &&
-        !userDropdownRef.current.contains(e.target as Node)
-      ) {
-        setUserDropdownOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [userDropdownOpen]);
+  useOutsideClick(userDropdownRef, () => setUserDropdownOpen(false), {
+    enabled: userDropdownOpen
+  });
 
   const closeMobileMenu = () => setMobileMenuOpen(false);
   const closeUserDropdown = () => setUserDropdownOpen(false);
@@ -98,26 +116,7 @@ const Header = () => {
   return (
     <div>
       <nav className={styles.navBar}>
-        <Toaster
-          position="top-left"
-          toastOptions={{
-            style: {
-              background: 'var(--theme-tertiary)',
-              color: 'var(--white)',
-              border: '1px solid var(--theme-border)',
-              padding: '0.5rem',
-              wordBreak: 'break-word',
-              maxWidth: '100vw',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              userSelect: 'none',
-              msUserSelect: 'none',
-              WebkitUserSelect: 'none',
-              MozUserSelect: 'none',
-              zIndex: 10001
-            }
-          }}
-        />
+        <Toaster position="top-left" toastOptions={TOAST_OPTIONS} />
 
         <ul className={styles.leftGroup}>
           <li>
@@ -143,7 +142,14 @@ const Header = () => {
               {t('HEADER.REPLAYS')}
             </NavLink>
           </li>
-          {isLoggedIn && (
+          {navigationUserName && (
+            <li>
+              <NavLink to="/match-history" className={navLinkClass}>
+                {t('HEADER.MATCH_HISTORY')}
+              </NavLink>
+            </li>
+          )}
+          {navigationUserName && (
             <li>
               <NavLink to="/mastery" className={navLinkClass}>
                 {t('HEADER.MASTERY')}
@@ -162,7 +168,7 @@ const Header = () => {
           </li>
         </ul>
         <ul className={styles.rightGroup}>
-          {!isLoggedIn && <LanguageSelector hideIcon />}
+          {!isLoggedIn && <LanguageSelector variant="bar" />}
           <li>
             {isLoggedIn ? (
               <div className={styles.userDropdown} ref={userDropdownRef}>
@@ -196,7 +202,20 @@ const Header = () => {
                   <ul className={styles.userDropdownMenu}>
                     <li>
                       <Link to="/user" onClick={closeUserDropdown}>
-                        <BsPersonFill /> <span>{t('HEADER.PROFILE')}</span>
+                        <BsPerson />
+                        <span>
+                          {t('HEADER.PROFILE')}
+                          {pendingRequestCount > 0 && (
+                            <strong
+                              className={`${styles.notificationBadge} ${styles.inlineNotificationBadge}`}
+                              aria-label={t('HEADER.PENDING_REQUESTS', {
+                                count: pendingRequestCount
+                              })}
+                            >
+                              {pendingRequestCount}
+                            </strong>
+                          )}
+                        </span>
                       </Link>
                     </li>
                     <li>
@@ -206,10 +225,10 @@ const Header = () => {
                     </li>
                     <li>
                       <Link to="/user/settings" onClick={closeUserDropdown}>
-                        <BsGearFill /> <span>{t('HEADER.SETTINGS')}</span>
+                        <BsGear /> <span>{t('HEADER.SETTINGS')}</span>
                       </Link>
                     </li>
-                    <LanguageSelector inDropdown />
+                    <LanguageSelector variant="menu" />
                     {document.fullscreenEnabled && (
                       <li>
                         <button type="button" onClick={handleFullscreenToggle}>
@@ -229,23 +248,27 @@ const Header = () => {
                     {isMod && (
                       <li>
                         <Link to="/mod" onClick={closeUserDropdown}>
-                          <BsShieldFillCheck />{' '}
-                          <span>{t('HEADER.MOD_PAGE')}</span>
+                          <BsShieldCheck /> <span>{t('HEADER.MOD_PAGE')}</span>
                         </Link>
                       </li>
                     )}
                     <li>
                       <button type="button" onClick={handleLogOut}>
-                        <IoLogOut /> <span>{t('HEADER.LOGOUT')}</span>
+                        <BsBoxArrowRight /> <span>{t('HEADER.LOGOUT')}</span>
                       </button>
                     </li>
                   </ul>
                 )}
               </div>
             ) : (
-              <Link to="/user/login" className={styles.login} role="button">
-                {t('HEADER.LOGIN')}
-              </Link>
+              <>
+                <Link to="/user/login/signup" className={styles.signup}>
+                  {t('HEADER.SIGN_UP')}
+                </Link>
+                <Link to="/user/login" className={styles.login} role="button">
+                  {t('HEADER.LOGIN')}
+                </Link>
+              </>
             )}
           </li>
         </ul>
@@ -267,14 +290,21 @@ const Header = () => {
           <ul>
             <li>
               <Link to="/" onClick={closeMobileMenu}>
-                <BsPlayFill /> <span>{t('HEADER.PLAY')}</span>
+                <BsPlayCircle /> <span>{t('HEADER.PLAY')}</span>
               </Link>
             </li>
             <li>
               <Link to="/game/load" onClick={closeMobileMenu}>
-                <BsCollectionPlayFill /> <span>{t('HEADER.REPLAYS')}</span>
+                <BsCollectionPlay /> <span>{t('HEADER.REPLAYS')}</span>
               </Link>
             </li>
+            {isLoggedIn && (
+              <li>
+                <Link to="/match-history" onClick={closeMobileMenu}>
+                  <BsClockHistory /> <span>{t('HEADER.MATCH_HISTORY')}</span>
+                </Link>
+              </li>
+            )}
             {isLoggedIn && (
               <li>
                 <Link to="/mastery" onClick={closeMobileMenu}>
@@ -284,35 +314,42 @@ const Header = () => {
             )}
             <li>
               <Link to="/learn" onClick={closeMobileMenu}>
-                <BsFillBookFill /> <span>{t('HEADER.LEARN')}</span>
+                <BsBook /> <span>{t('HEADER.LEARN')}</span>
               </Link>
             </li>
             <li>
               <Link to="/about" onClick={closeMobileMenu}>
-                <BsInfoCircleFill /> <span>{t('HEADER.ABOUT')}</span>
+                <BsInfoCircle /> <span>{t('HEADER.ABOUT')}</span>
               </Link>
             </li>
             <li>
               {isLoggedIn ? (
                 <Link to="/user" onClick={closeMobileMenu}>
-                  <BsPersonFill /> <span>{t('HEADER.PROFILE')}</span>
+                  <BsPerson /> <span>{t('HEADER.PROFILE')}</span>
                   {pendingRequestCount > 0 && (
-                    <span
-                      className={styles.notificationBadge}
+                    <strong
+                      className={`${styles.notificationBadge} ${styles.inlineNotificationBadge}`}
                       aria-label={t('HEADER.PENDING_REQUESTS', {
                         count: pendingRequestCount
                       })}
                     >
                       {pendingRequestCount}
-                    </span>
+                    </strong>
                   )}
                 </Link>
               ) : (
                 <Link to="/user/login" onClick={closeMobileMenu}>
-                  <BsPersonFill /> <span>{t('HEADER.LOGIN')}</span>
+                  <BsPerson /> <span>{t('HEADER.LOGIN')}</span>
                 </Link>
               )}
             </li>
+            {!isLoggedIn && (
+              <li>
+                <Link to="/user/login/signup" onClick={closeMobileMenu}>
+                  <BsPersonPlus /> <span>{t('HEADER.SIGN_UP')}</span>
+                </Link>
+              </li>
+            )}
             {isLoggedIn && (
               <li>
                 <Link to="/user/decks" onClick={closeMobileMenu}>
@@ -323,26 +360,22 @@ const Header = () => {
             {isLoggedIn && (
               <li>
                 <Link to="/user/settings" onClick={closeMobileMenu}>
-                  <BsGearFill /> <span>{t('HEADER.SETTINGS')}</span>
+                  <BsGear /> <span>{t('HEADER.SETTINGS')}</span>
                 </Link>
               </li>
             )}
-            <LanguageSelector />
+            <LanguageSelector variant="mobile" />
             {isLoggedIn && isMod && (
               <li>
                 <Link to="/mod" onClick={closeMobileMenu}>
-                  <BsShieldFillCheck /> <span>{t('HEADER.MOD_PAGE')}</span>
+                  <BsShieldCheck /> <span>{t('HEADER.MOD_PAGE')}</span>
                 </Link>
               </li>
             )}
             {document.fullscreenEnabled && (
               <li>
                 <button type="button" onClick={handleFullscreenToggle}>
-                  {isFullscreen ? (
-                    <BsFullscreenExit className={styles.fullscreenIcon} />
-                  ) : (
-                    <BsFullscreen className={styles.fullscreenIcon} />
-                  )}
+                  {isFullscreen ? <BsFullscreenExit /> : <BsFullscreen />}
                   <span>
                     {isFullscreen
                       ? t('HEADER.EXIT_FULLSCREEN')
@@ -354,7 +387,7 @@ const Header = () => {
             {isLoggedIn && (
               <li>
                 <button type="button" onClick={handleLogOut}>
-                  <IoLogOut /> <span>{t('HEADER.LOGOUT')}</span>
+                  <BsBoxArrowRight /> <span>{t('HEADER.LOGOUT')}</span>
                 </button>
               </li>
             )}

@@ -162,7 +162,7 @@ def select_best_attack(engine: Any, state: dict, unpayable_set: Optional[set] = 
                 if effective_ga and info.get("power", 0) > 0:
                     has_any_go_again = True
                 hand_attacks.append({
-                    "type": "hand", "idx": idx, "card_id": c_id, "mode": c_action,
+                    "type": "hand", "idx": idx, "slot_idx": idx, "card_id": c_id, "mode": c_action,
                     "name": c_name, "score": base_score, "cost": card_cost,
                     "power": info["power"], "has_go_again": effective_ga,
                     "go_again_reason": ga_reason,
@@ -199,13 +199,23 @@ def select_best_attack(engine: Any, state: dict, unpayable_set: Optional[set] = 
 
     # ── 1.3 Equipamentos, Armas e Habilidades de Herói ─────────
     equip = state.get("playerEquipment", [])
-    for eq in equip:
+    weapon_slot_counter = 0
+    for eq_idx, eq in enumerate(equip):
         action = eq.get("action", 0)
         eq_name = str(eq.get("cardNumber", "Equip")).lower()
+        eq_slot = str(eq.get("slot", "")).lower()
+        eq_type = str(eq.get("type", "")).upper()
+        is_weapon_item = (
+            eq_name in ALL_FAB_WEAPONS
+            or any(w in eq_name for w in WEAPON_KEYWORDS)
+            or eq_slot in ("weapon", "off-hand", "hands")
+        )
+        current_weapon_slot = min(1, weapon_slot_counter)
+        if is_weapon_item:
+            weapon_slot_counter += 1
+
         if action > 0 and eq_name not in unpayable_set:
             eq_id = eq.get("actionDataOverride", eq_name)
-            eq_slot = str(eq.get("slot", "")).lower()
-            eq_type = str(eq.get("type", "")).upper()
 
             # 1.3.1 Habilidade Ativa do Herói (Character Ability)
             player_hero = str(state.get("playerHero", state.get("hero", ""))).lower()
@@ -222,18 +232,14 @@ def select_best_attack(engine: Any, state: dict, unpayable_set: Optional[set] = 
                     hero_score = engine.strategy.evaluate_hero_ability(state, eq)
                     if hero_score > 0:
                         candidates.append({
-                            "type": "hero_ability", "idx": 0, "card_id": str(eq_id), "mode": action,
+                            "type": "hero_ability", "idx": 0, "slot_idx": 0, "card_id": str(eq_id), "mode": action,
                             "name": eq_name, "score": hero_score, "cost": hero_cost,
                             "power": 0, "has_go_again": True
                         })
                 continue
 
             # 1.3.2 Armas de Combate e Buffs de Equipamento
-            is_weapon = (
-                eq_name in ALL_FAB_WEAPONS
-                or any(w in eq_name for w in WEAPON_KEYWORDS)
-                or eq_slot in ("weapon", "off-hand", "hands")
-            )
+            is_weapon = is_weapon_item
             if is_weapon:
                 weapon_cost = engine.get_weapon_cost(eq_name, eq, state=state)
                 is_traditional_bow = (
@@ -256,7 +262,8 @@ def select_best_attack(engine: Any, state: dict, unpayable_set: Optional[set] = 
                 )
                 if weapon_ability_candidate is not None:
                     if weapon_ability_candidate:  # Não foi podada pela estratégia
-                        weapon_ability_candidate["idx"] = 0
+                        weapon_ability_candidate["idx"] = current_weapon_slot
+                        weapon_ability_candidate["slot_idx"] = current_weapon_slot
                         weapon_ability_candidate["card_id"] = str(eq_id)
                         weapon_ability_candidate["mode"] = action
                         candidates.append(weapon_ability_candidate)
@@ -309,7 +316,7 @@ def select_best_attack(engine: Any, state: dict, unpayable_set: Optional[set] = 
                     if is_traditional_bow:
                         weapon_score += 8.0
                     candidates.append({
-                        "type": "weapon", "idx": 0, "card_id": str(eq_id), "mode": action,
+                        "type": "weapon", "idx": current_weapon_slot, "slot_idx": current_weapon_slot, "card_id": str(eq_id), "mode": action,
                         "name": eq_name, "score": weapon_score, "cost": weapon_cost,
                         "power": weapon_power, "has_go_again": weapon_has_ga
                     })
@@ -328,7 +335,8 @@ def select_best_attack(engine: Any, state: dict, unpayable_set: Optional[set] = 
                     if eq_score > 0:
                         candidates.append({
                             "type": "equipment_ability",
-                            "idx": 0,
+                            "idx": eq_idx,
+                            "slot_idx": eq_idx,
                             "card_id": str(eq_id),
                             "mode": action,
                             "name": eq_name,
@@ -424,7 +432,7 @@ def select_best_attack(engine: Any, state: dict, unpayable_set: Optional[set] = 
                             has_ga = True
 
                     candidate_item = {
-                        "type": zone_name.lower(), "idx": idx, "card_id": str(c_id), "mode": action,
+                        "type": zone_name.lower(), "idx": idx, "slot_idx": idx, "card_id": str(c_id), "mode": action,
                         "name": c_name, "score": play_score, "cost": effective_cost,
                         "power": c_info["power"], "has_go_again": has_ga
                     }
@@ -463,7 +471,7 @@ def select_best_attack(engine: Any, state: dict, unpayable_set: Optional[set] = 
                                 elif ally_power >= 4:
                                     base_score += 10.0  # Quebrador de defesa que força múltiplos bloqueios
                     candidates.append({
-                        "type": "ally", "idx": idx, "card_id": str(a_id), "mode": action,
+                        "type": "ally", "idx": idx, "slot_idx": idx, "card_id": str(a_id), "mode": action,
                         "name": a_name, "score": base_score, "cost": ability_cost,
                         "power": ally_power, "has_go_again": False
                     })
@@ -472,6 +480,7 @@ def select_best_attack(engine: Any, state: dict, unpayable_set: Optional[set] = 
         # Se não possui Action Points disponíveis, apenas ações Instantâneas (custo 0 de AP) podem ser jogadas
         candidates = [c for c in candidates if c.get("is_instant") is True or c.get("ap_cost") == 0]
 
+    engine.last_attack_candidates = list(candidates)
     if not candidates:
         return None
 

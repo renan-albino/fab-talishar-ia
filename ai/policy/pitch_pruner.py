@@ -12,6 +12,9 @@ def select_best_pitch_card(engine: Any, state: dict, target_cost: int = 1) -> Op
     Seleciona a melhor carta da mão para dar pitch, priorizando eficiência de recursos
     (Azul 3 > Amarelo 2 > Vermelho 1) e penalizando estritamente peças reservadas do TurnPlan.
     """
+    engine.last_pitch_policy_dist = None
+    engine.last_pitch_candidates = []
+    engine.last_pitch_ismcts_log = None
     hand = state.get("playerHand", [])
     if not hand:
         return None
@@ -72,6 +75,7 @@ def select_best_pitch_card(engine: Any, state: dict, target_cost: int = 1) -> Op
         pitch_candidates.append({
             "type": "pitch",
             "idx": idx,
+            "slot_idx": idx,
             "card_id": str(c.get("actionDataOverride") or c.get("uniqueID") or idx),
             "mode": c_action,
             "name": info["name"],
@@ -79,6 +83,7 @@ def select_best_pitch_card(engine: Any, state: dict, target_cost: int = 1) -> Op
             "score": score
         })
 
+    engine.last_pitch_candidates = list(pitch_candidates)
     if not pitch_candidates:
         return None
 
@@ -89,11 +94,13 @@ def select_best_pitch_card(engine: Any, state: dict, target_cost: int = 1) -> Op
             state.get("opponentHandCount", state.get("theirHandCount", 0))
         )
         if opp_hand_count > 0:
-            best_idx, _, ismcts_log = engine.ismcts.search_ismcts(
+            best_idx, policy_dist, ismcts_log = engine.ismcts.search_ismcts(
                 state=state,
                 legal_actions=pitch_candidates,
                 num_simulations=engine.num_mcts_sims,
             )
+            engine.last_pitch_policy_dist = policy_dist
+            engine.last_pitch_ismcts_log = ismcts_log
             try:
                 engine.ismcts_logger.log(
                     ismcts_log=ismcts_log,
@@ -105,14 +112,31 @@ def select_best_pitch_card(engine: Any, state: dict, target_cost: int = 1) -> Op
             chosen = pitch_candidates[best_idx]
             return chosen["idx"], chosen["name"], chosen["mode"], chosen["card_id"]
         else:
-            best_idx, _ = engine.mcts.search(
+            best_idx, policy_dist = engine.mcts.search(
                 state=state,
                 legal_actions=pitch_candidates,
                 num_simulations=engine.num_mcts_sims,
             )
+            engine.last_pitch_policy_dist = policy_dist
             chosen = pitch_candidates[best_idx]
             return chosen["idx"], chosen["name"], chosen["mode"], chosen["card_id"]
 
     pitch_candidates.sort(key=lambda x: x["score"], reverse=True)
+    engine.last_pitch_candidates = list(pitch_candidates)
+    try:
+        import numpy as np
+        from ai.env.decision import build_decision
+        dec = build_decision(state, pitch_candidates, phase="P", player_id=getattr(engine, "player_id", 1), include_pass=False)
+        t_probs = dec.teacher_policy_distribution()
+        pol_32 = np.zeros(32, dtype=np.float32)
+        if len(t_probs) > 0:
+            k = min(32, len(t_probs))
+            pol_32[:k] = 0.5 * t_probs[:k]
+            pol_32[0] += 0.5
+        else:
+            pol_32[0] = 1.0
+        engine.last_pitch_policy_dist = pol_32
+    except Exception:
+        pass
     best = pitch_candidates[0]
     return best["idx"], best["name"], best["mode"], best["card_id"]

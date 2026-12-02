@@ -97,9 +97,13 @@ if($isShadowBanned) {
 
 $p1Data = [1];
 $p2Data = [2];
+$p1SideboardSubmitted = "0";
+$p1EquipmentSubmitted = "0";
+$p1IsAI = "0";
 if ($deckTestMode != "") {
   $gameStatus = 4; // Ready to start
   $p2SideboardSubmitted = "1";
+  $p2EquipmentSubmitted = "1";
   $p2IsAI = "1";
   $firstPlayer = 1;
   $firstPlayerChooser = "1";
@@ -215,9 +219,10 @@ if ($deckTestMode != "") {
 } else {
   $gameStatus = 0; //Initial
   $p2SideboardSubmitted = "0";
+  $p2EquipmentSubmitted = "0";
   $p2IsAI = "0";
 }
-$firstPlayerChooser = "";
+$firstPlayerChooser = ""; // FaB-IA: mantém "" para o self-play não abrir o prompt de primeiro jogador
 $firstPlayer = 1;
 $p1Key = hash("sha256", rand() . rand());
 $p2Key = hash("sha256", rand() . rand() . rand());

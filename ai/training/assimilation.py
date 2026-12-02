@@ -19,11 +19,39 @@ from ai.experience_collector import file_lock
 logger = get_logger("assimilation")
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DATA_DIR = os.path.join(BASE_DIR, "data")
-STATUS_FILE = os.path.join(DATA_DIR, ".human_assimilation.json")
+_DEFAULT_DATA_DIR = os.path.join(BASE_DIR, "data")
+_DEFAULT_STATUS_FILE = os.path.join(_DEFAULT_DATA_DIR, ".human_assimilation.json")
+_PROD_TEACHER_CKPT = os.path.abspath(os.path.join(_DEFAULT_DATA_DIR, "checkpoints", "teacher_latest.pt"))
+
+DATA_DIR = _DEFAULT_DATA_DIR
+STATUS_FILE = _DEFAULT_STATUS_FILE
+
+
+def _resolve_status_file() -> str:
+    if os.path.abspath(STATUS_FILE) != os.path.abspath(_DEFAULT_STATUS_FILE):
+        return STATUS_FILE
+    if os.path.abspath(DATA_DIR) != os.path.abspath(_DEFAULT_DATA_DIR):
+        return os.path.join(DATA_DIR, ".human_assimilation.json")
+    return STATUS_FILE
+
+
+def _resolve_teacher_checkpoint(settings_obj) -> str:
+    teacher_ckpt = getattr(settings_obj, "teacher_checkpoint", _PROD_TEACHER_CKPT)
+    is_untouched = os.path.abspath(teacher_ckpt) in (
+        _PROD_TEACHER_CKPT,
+        os.path.abspath(os.path.join("data", "checkpoints", "teacher_latest.pt")),
+    )
+    if is_untouched:
+        env_ckpt_dir = os.environ.get("FAB_CHECKPOINT_DIR")
+        if env_ckpt_dir:
+            return os.path.join(env_ckpt_dir, "teacher_latest.pt")
+        if os.path.abspath(DATA_DIR) != os.path.abspath(_DEFAULT_DATA_DIR) and DATA_DIR != "data":
+            return os.path.join(DATA_DIR, "checkpoints", "teacher_latest.pt")
+    return teacher_ckpt
 
 
 def _atomic_json_save(data: Dict[str, Any], filepath: str, indent: int = 2) -> None:
+    os.makedirs(os.path.dirname(filepath) or ".", exist_ok=True)
     temp_file = f"{filepath}.tmp"
     with open(temp_file, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=indent)
@@ -46,10 +74,11 @@ def get_assimilation_status() -> Dict[str, Any]:
         "final_loss": float
       }
     """
-    if not os.path.exists(STATUS_FILE):
+    status_file = _resolve_status_file()
+    if not os.path.exists(status_file):
         return {"status": "idle"}
     try:
-        with open(STATUS_FILE, "r", encoding="utf-8") as f:
+        with open(status_file, "r", encoding="utf-8") as f:
             data = json.load(f)
 
         # Proteção contra status travado (timeout de 90 segundos)
@@ -68,13 +97,14 @@ def get_assimilation_status() -> Dict[str, Any]:
 def clear_assimilation_status():
     """Reseta o status de assimilação para idle."""
     try:
-        atomic_json_save({"status": "idle", "timestamp": time.time()}, STATUS_FILE)
+        atomic_json_save({"status": "idle", "timestamp": time.time()}, _resolve_status_file())
     except Exception as e:
         logger.warning(f"Erro ao resetar status de assimilação: {e}")
 
 
 def _run_assimilation_job(room_id: str, bot_player_id: int, winner_id: int):
     """Executa a assimilação em background thread."""
+    status_file = _resolve_status_file()
     try:
         import torch
         import torch.nn.functional as F
@@ -100,7 +130,7 @@ def _run_assimilation_job(room_id: str, bot_player_id: int, winner_id: int):
                 "finished_at": time.time(),
                 "message": "Partida registrada no Replay Buffer (amostras insuficientes para treino em lote).",
                 "final_loss": 0.0
-            }, STATUS_FILE)
+            }, status_file)
             return
 
         logger.info(f"[Assimilation] Iniciando assimilação pós-partida (Sala #{room_id}, Dispositivo: {dev})...")
@@ -145,12 +175,13 @@ def _run_assimilation_job(room_id: str, bot_player_id: int, winner_id: int):
 
         # Salva o checkpoint atualizado
         ckpt_path = os.path.join(DATA_DIR, "model_latest.pt")
+        os.makedirs(os.path.dirname(ckpt_path) or ".", exist_ok=True)
         with file_lock(ckpt_path, timeout=5.0):
             torch.save(model.state_dict(), ckpt_path)
-            
+
             # Save to both paths so bot and orchestrator both see updated weights
-            teacher_ckpt = SETTINGS.teacher_checkpoint
-            os.makedirs(os.path.dirname(teacher_ckpt), exist_ok=True)
+            teacher_ckpt = _resolve_teacher_checkpoint(SETTINGS)
+            os.makedirs(os.path.dirname(teacher_ckpt) or ".", exist_ok=True)
             torch.save(model.state_dict(), teacher_ckpt)
 
         logger.info(f"[Assimilation] ✓ Assimilação concluída! {steps} passos de treino. Loss final: {last_loss:.4f}")
@@ -187,7 +218,7 @@ def _run_assimilation_job(room_id: str, bot_player_id: int, winner_id: int):
             "finished_at": time.time(),
             "message": f"Partida assimilada com sucesso ({steps} passos, loss: {last_loss:.4f}). Pesos neurais atualizados!",
             "final_loss": round(last_loss, 4),
-        }, STATUS_FILE)
+        }, status_file)
 
     except Exception as e:
         logger.error(f"[Assimilation] ❌ Falha na assimilação pós-partida: {e}", exc_info=True)
@@ -197,7 +228,7 @@ def _run_assimilation_job(room_id: str, bot_player_id: int, winner_id: int):
             "finished_at": time.time(),
             "message": f"Erro durante a assimilação: {e}",
             "final_loss": 0.0,
-        }, STATUS_FILE)
+        }, status_file)
 
 
 def trigger_human_match_assimilation(room_id: str, bot_player_id: int, winner_id: int, wait: bool = True):
@@ -206,6 +237,7 @@ def trigger_human_match_assimilation(room_id: str, bot_player_id: int, winner_id
     Atualiza o arquivo de status para o Dashboard e executa a assimilação,
     garantindo que o processo não seja finalizado abruptamente antes do término do treino.
     """
+    status_file = _resolve_status_file()
     status_data = {
         "status": "assimilating",
         "room_id": str(room_id),
@@ -213,7 +245,8 @@ def trigger_human_match_assimilation(room_id: str, bot_player_id: int, winner_id
         "message": f"A Rede Neural está assimilando as jogadas da Sala #{room_id} com treino prioritário...",
         "final_loss": 0.0,
     }
-    with open(STATUS_FILE, "w", encoding="utf-8") as f:
+    os.makedirs(os.path.dirname(status_file) or ".", exist_ok=True)
+    with open(status_file, "w", encoding="utf-8") as f:
         json.dump(status_data, f, indent=2)
     t = threading.Thread(
         target=_run_assimilation_job,

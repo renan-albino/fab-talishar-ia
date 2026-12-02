@@ -5,7 +5,7 @@ description: Ready-made scripts for tasks that repeat in this workspace. Use bef
 
 # Automated Tasks
 
-Scripts utilitários prontos e robustos para automação de tarefas rotineiras do ecossistema FaB Talishar AI. Cada script reside em `.agents/skills/automated-tasks/scripts/` e deve ser executado a partir do host Windows invocando explicitamente o runtime WSL2: `wsl -d Ubuntu-22.04 --cd /home/renan/fab-talishar-ia ./venv/bin/python .agents/skills/automated-tasks/scripts/<script>.py`.
+Scripts utilitários prontos e robustos para automação de tarefas rotineiras do ecossistema FaB Talishar AI. Cada script reside em `.agents/skills/automated-tasks/scripts/` e deve ser executado a partir do host Windows invocando explicitamente o runtime WSL2: `wsl -d Ubuntu-22.04 --cd <caminho-do-projeto> ./venv/bin/python .agents/skills/automated-tasks/scripts/<script>.py`.
 
 | Script | O que faz |
 | --- | --- |
@@ -20,7 +20,7 @@ Scripts utilitários prontos e robustos para automação de tarefas rotineiras d
 
 ## 1. `validate_decks.py`
 
-Valida baralhos no formato JSON contra o banco oficial de 10.144 cartas (`data/fab_cards_db.json`) e regras competitivas de Flesh and Blood.
+Valida baralhos no formato JSON contra o banco oficial de 5.424 cartas (`data/fab_cards_db.json`) e regras competitivas de Flesh and Blood.
 
 ### Parâmetros CLI
 
@@ -35,16 +35,16 @@ Valida baralhos no formato JSON contra o banco oficial de 10.144 cartas (`data/f
 
 ```bash
 # Validar todos os baralhos de decks/
-wsl -d Ubuntu-22.04 --cd /home/renan/fab-talishar-ia ./venv/bin/python .agents/skills/automated-tasks/scripts/validate_decks.py
+wsl -d Ubuntu-22.04 --cd <caminho-do-projeto> ./venv/bin/python .agents/skills/automated-tasks/scripts/validate_decks.py
 
 # Validar um deck específico com slots detalhados
-wsl -d Ubuntu-22.04 --cd /home/renan/fab-talishar-ia ./venv/bin/python .agents/skills/automated-tasks/scripts/validate_decks.py --deck decks/jarl.json --verbose
+wsl -d Ubuntu-22.04 --cd <caminho-do-projeto> ./venv/bin/python .agents/skills/automated-tasks/scripts/validate_decks.py --deck decks/jarl.json --verbose
 
 # Validar e corrigir inconformidades automaticamente
-wsl -d Ubuntu-22.04 --cd /home/renan/fab-talishar-ia ./venv/bin/python .agents/skills/automated-tasks/scripts/validate_decks.py --fix
+wsl -d Ubuntu-22.04 --cd <caminho-do-projeto> ./venv/bin/python .agents/skills/automated-tasks/scripts/validate_decks.py --fix
 
 # Saída em formato JSON para automações
-wsl -d Ubuntu-22.04 --cd /home/renan/fab-talishar-ia ./venv/bin/python .agents/skills/automated-tasks/scripts/validate_decks.py --json
+wsl -d Ubuntu-22.04 --cd <caminho-do-projeto> ./venv/bin/python .agents/skills/automated-tasks/scripts/validate_decks.py --json
 ```
 
 ### Códigos de Saída (Exit Codes)
@@ -61,7 +61,7 @@ Mede throughput e latência dos algoritmos de busca determinizada do bot (MCTS e
 
 ### Parâmetros CLI
 
-- `--engine {both,mcts,ismcts}`: Define qual motor avaliar (padrão: `both`).
+- `--engine {both,mcts,ismcts,single_tree}`: Define qual motor avaliar (padrão: `both`).
 - `--sims <int>`: Número de simulações MCTS por decisão (padrão: `25`).
 - `--worlds <int>`: Quantidade de mundos determinizados ISMCTS (padrão: `4`).
 - `--threads <int>`: Número de threads simultâneas para despacho de buscas (padrão: `1`).
@@ -78,13 +78,13 @@ Mede throughput e latência dos algoritmos de busca determinizada do bot (MCTS e
 
 ```bash
 # Benchmark completo (MCTS, ISMCTS, Headless Self-Play e ReplayBuffer PER)
-wsl -d Ubuntu-22.04 --cd /home/renan/fab-talishar-ia ./venv/bin/python .agents/skills/automated-tasks/scripts/benchmark_mcts.py --include-headless --include-per
+wsl -d Ubuntu-22.04 --cd <caminho-do-projeto> ./venv/bin/python .agents/skills/automated-tasks/scripts/benchmark_mcts.py --include-headless --include-per
 
 # Teste rápido com saída JSON
-wsl -d Ubuntu-22.04 --cd /home/renan/fab-talishar-ia ./venv/bin/python .agents/skills/automated-tasks/scripts/benchmark_mcts.py --sims 4 --states 2 --include-per --json
+wsl -d Ubuntu-22.04 --cd <caminho-do-projeto> ./venv/bin/python .agents/skills/automated-tasks/scripts/benchmark_mcts.py --sims 4 --states 2 --include-per --json
 
 # Avaliar apenas ISMCTS sem rede neural (pura árvore)
-wsl -d Ubuntu-22.04 --cd /home/renan/fab-talishar-ia ./venv/bin/python .agents/skills/automated-tasks/scripts/benchmark_mcts.py --engine ismcts --no-nn
+wsl -d Ubuntu-22.04 --cd <caminho-do-projeto> ./venv/bin/python .agents/skills/automated-tasks/scripts/benchmark_mcts.py --engine ismcts --no-nn
 ```
 
 ### Códigos de Saída (Exit Codes)
@@ -111,13 +111,13 @@ Verifica a conectividade de rede, o container runtime e a integridade de disco d
 
 ```bash
 # Executar diagnóstico de saúde
-wsl -d Ubuntu-22.04 --cd /home/renan/fab-talishar-ia ./venv/bin/python .agents/skills/automated-tasks/scripts/healthcheck_talishar.py
+wsl -d Ubuntu-22.04 --cd <caminho-do-projeto> ./venv/bin/python .agents/skills/automated-tasks/scripts/healthcheck_talishar.py
 
 # Diagnóstico com remediação automática de permissões e templates
-wsl -d Ubuntu-22.04 --cd /home/renan/fab-talishar-ia ./venv/bin/python .agents/skills/automated-tasks/scripts/healthcheck_talishar.py --fix
+wsl -d Ubuntu-22.04 --cd <caminho-do-projeto> ./venv/bin/python .agents/skills/automated-tasks/scripts/healthcheck_talishar.py --fix
 
 # Exportar telemetria de saúde para JSON
-wsl -d Ubuntu-22.04 --cd /home/renan/fab-talishar-ia ./venv/bin/python .agents/skills/automated-tasks/scripts/healthcheck_talishar.py --json
+wsl -d Ubuntu-22.04 --cd <caminho-do-projeto> ./venv/bin/python .agents/skills/automated-tasks/scripts/healthcheck_talishar.py --json
 ```
 
 ### Códigos de Saída (Exit Codes)
@@ -131,7 +131,7 @@ wsl -d Ubuntu-22.04 --cd /home/renan/fab-talishar-ia ./venv/bin/python .agents/s
 
 Bateria de validação rápida para execução pré-commit ou em pipelines de CI, rodando em sub-3s:
 1. **Sintaxe (`py_compile`)**: Verifica compilação de todos os arquivos `.py` do projeto.
-2. **Imports de Fachadas**: Importa e valida símbolos fundamentais das 13 principais fachadas do sistema (incluindo `stats.tournament_manager` e `ai.shadow_mode`).
+2. **Imports de Fachadas**: Importa e valida símbolos fundamentais das 14 principais fachadas do sistema (incluindo `ai.env.build_decision`, `stats.tournament_manager` e `ai.shadow_mode`).
 3. **Pytest Essencial**: Executa suíte de testes unitários rápidos cobrindo modelos, simulação, parsers e regras.
 
 ### Parâmetros CLI
@@ -148,13 +148,13 @@ Bateria de validação rápida para execução pré-commit ou em pipelines de CI
 
 ```bash
 # Executar smoke tests completos (sintaxe + imports + pytest essencial)
-wsl -d Ubuntu-22.04 --cd /home/renan/fab-talishar-ia ./venv/bin/python .agents/skills/automated-tasks/scripts/run_smoke_tests.py
+wsl -d Ubuntu-22.04 --cd <caminho-do-projeto> ./venv/bin/python .agents/skills/automated-tasks/scripts/run_smoke_tests.py
 
 # Executar validação de sintaxe e imports ignorando testes pytest
-wsl -d Ubuntu-22.04 --cd /home/renan/fab-talishar-ia ./venv/bin/python .agents/skills/automated-tasks/scripts/run_smoke_tests.py --skip-pytest --json
+wsl -d Ubuntu-22.04 --cd <caminho-do-projeto> ./venv/bin/python .agents/skills/automated-tasks/scripts/run_smoke_tests.py --skip-pytest --json
 
 # Exibir detalhes verbosos de cada módulo
-wsl -d Ubuntu-22.04 --cd /home/renan/fab-talishar-ia ./venv/bin/python .agents/skills/automated-tasks/scripts/run_smoke_tests.py -v
+wsl -d Ubuntu-22.04 --cd <caminho-do-projeto> ./venv/bin/python .agents/skills/automated-tasks/scripts/run_smoke_tests.py -v
 ```
 
 ### Códigos de Saída (Exit Codes)
@@ -179,10 +179,10 @@ Inspeciona anomalias Sim2Real (`stats.db.get_recent_sim2real_anomalies` + fallba
 
 ```bash
 # Resumo geral de fidelidade do Modo Sombra e anomalias Sim2Real
-wsl -d Ubuntu-22.04 --cd /home/renan/fab-talishar-ia ./venv/bin/python .agents/skills/automated-tasks/scripts/diagnose_sim2real.py
+wsl -d Ubuntu-22.04 --cd <caminho-do-projeto> ./venv/bin/python .agents/skills/automated-tasks/scripts/diagnose_sim2real.py
 
 # Filtrar por herói e exportar JSON
-wsl -d Ubuntu-22.04 --cd /home/renan/fab-talishar-ia ./venv/bin/python .agents/skills/automated-tasks/scripts/diagnose_sim2real.py --hero jarl --json
+wsl -d Ubuntu-22.04 --cd <caminho-do-projeto> ./venv/bin/python .agents/skills/automated-tasks/scripts/diagnose_sim2real.py --hero jarl --json
 ```
 
 ---
@@ -198,15 +198,16 @@ Instancia `TournamentManager` (`stats/tournament_manager.py`) com `execution_mod
 - `--sims <int>`: Simulações MCTS por decisão no modo headless (padrão: `2`).
 - `--decks <slug1,slug2,...>`: Slugs específicos separados por vírgula.
 - `--max-decks <int>`: Quantidade máxima de decks se `--decks` for omitido (padrão: `4`).
+- `--no-persist`: Não grava resultados em `data/tournament_results.json` nem altera ELOs no SQLite (ideal para testes/validação).
 - `--json`: Retorna a tabela final e partidas em JSON.
 
 ### Exemplos de Uso
 
 ```bash
 # Executar torneio Swiss Headless rápido com 4 decks
-wsl -d Ubuntu-22.04 --cd /home/renan/fab-talishar-ia ./venv/bin/python .agents/skills/automated-tasks/scripts/run_headless_tournament.py --format swiss --max-decks 4 --sims 2
+wsl -d Ubuntu-22.04 --cd <caminho-do-projeto> ./venv/bin/python .agents/skills/automated-tasks/scripts/run_headless_tournament.py --format swiss --max-decks 4 --sims 2 --no-persist
 
 # Executar Round-Robin entre decks específicos com saída JSON
-wsl -d Ubuntu-22.04 --cd /home/renan/fab-talishar-ia ./venv/bin/python .agents/skills/automated-tasks/scripts/run_headless_tournament.py --format round_robin --decks jarl,dash_io,kayo --json
+wsl -d Ubuntu-22.04 --cd <caminho-do-projeto> ./venv/bin/python .agents/skills/automated-tasks/scripts/run_headless_tournament.py --format round_robin --decks jarl,boltyn,levia --no-persist --json
 ```
 

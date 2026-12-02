@@ -337,8 +337,9 @@ class TestMetricsThrottlingAndReplayBuffer:
             player_name="TestBot"
         )
         # Redireciona o log_path para temp
+        from ai.logger import get_logs_dir
         client.room_id = f"test_{int(time.time()*1000)}"
-        metrics_file = f"logs/{client.room_id}_{client.player_name}.json"
+        metrics_file = os.path.join(get_logs_dir(), f"{client.room_id}_{client.player_name}.json")
 
         try:
             # 1. Primeira gravação (forçada)

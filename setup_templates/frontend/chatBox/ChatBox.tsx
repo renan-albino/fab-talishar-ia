@@ -30,11 +30,15 @@ export default function ChatBox({
   const chatEnabled = useAppSelector(
     (state: RootState) => state.game.chatEnabled
   );
+  const isReplay = useAppSelector(
+    (state: RootState) => state.game.gameInfo.isReplay ?? false
+  );
   const [chatFilter, setChatFilter] = useState<'none' | 'chat' | 'log'>('none');
   const chatLog = useAppSelector((state: RootState) => state.game.chatLog);
 
   const isStreamerMode =
     String(useSetting({ settingName: IS_STREAMER_MODE })?.value) === '1';
+  const hideOpponentName = isStreamerMode && !isReplay;
 
   // Typing state is pushed via SSE named event → stored in Redux.
   // No polling needed - zero extra HTTP connections.
@@ -48,31 +52,83 @@ export default function ChatBox({
   const myName = String(
     useAppSelector((state: RootState) => {
       return state.game.playerOne.Name;
-    }) ?? 'you'
+    }) ?? 'You'
   );
   const oppName = String(
     useAppSelector((state: RootState) => {
       return state.game.playerTwo.Name;
-    }) ?? 'your opponent'
+    }) ?? 'Your opponent'
   );
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const chatBoxRef = useRef<HTMLDivElement>(null);
   const prevChatLengthRef = useRef<number>(0);
   const prevChatFilterRef = useRef<string>('none');
+  const chatContentRef = useRef<HTMLDivElement>(null);
+  const isPinnedToBottomRef = useRef<boolean>(true);
+  const suppressScrollHandlerRef = useRef<boolean>(false);
+  const pendingScrollRef = useRef<number | null>(null);
+
+  const SCROLL_PIN_THRESHOLD = 40;
+
+  const isNearBottom = () => {
+    const el = chatBoxRef.current;
+    if (!el) return true;
+    return (
+      el.scrollHeight - el.scrollTop - el.clientHeight <= SCROLL_PIN_THRESHOLD
+    );
+  };
 
   const scrollToBottom = () => {
-    if (chatBoxRef.current) {
-      chatBoxRef.current.scrollTop = chatBoxRef.current.scrollHeight;
-    }
+    const el = chatBoxRef.current;
+    if (!el) return;
+    isPinnedToBottomRef.current = true;
+    el.scrollTop = el.scrollHeight;
+    messagesEndRef.current?.scrollIntoView({ block: 'end' });
   };
+
+  const scrollToBottomSoon = () => {
+    scrollToBottom();
+    if (pendingScrollRef.current !== null)
+      cancelAnimationFrame(pendingScrollRef.current);
+    pendingScrollRef.current = requestAnimationFrame(() => {
+      pendingScrollRef.current = requestAnimationFrame(() => {
+        pendingScrollRef.current = null;
+        scrollToBottom();
+      });
+    });
+  };
+
+  const handleScroll = () => {
+    if (suppressScrollHandlerRef.current) return;
+    isPinnedToBottomRef.current = isNearBottom();
+  };
+
+  useEffect(() => {
+    const content = chatContentRef.current;
+    if (!content || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (!isPinnedToBottomRef.current) return;
+      suppressScrollHandlerRef.current = true;
+      scrollToBottom();
+      requestAnimationFrame(() => {
+        suppressScrollHandlerRef.current = false;
+      });
+    });
+    observer.observe(content);
+    return () => {
+      observer.disconnect();
+      if (pendingScrollRef.current !== null)
+        cancelAnimationFrame(pendingScrollRef.current);
+    };
+  }, []);
 
   const streamerNameRegex = useMemo(
     () =>
-      isStreamerMode && oppName
+      hideOpponentName && oppName
         ? new RegExp(oppName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g')
         : null,
-    [isStreamerMode, oppName]
+    [hideOpponentName, oppName]
   );
 
   const transformMessage = useMemo(() => {
@@ -84,7 +140,7 @@ export default function ChatBox({
       ? myName.substring(0, 15)
       : 'Player 2';
 
-    const oppDisplayName = isStreamerMode
+    const oppDisplayName = hideOpponentName
       ? 'Opponent'
       : amIPlayerOne
       ? oppName && oppName.trim()
@@ -108,7 +164,7 @@ export default function ChatBox({
 
       return processed;
     };
-  }, [isStreamerMode, amIPlayerOne, myName, oppName, streamerNameRegex]);
+  }, [hideOpponentName, amIPlayerOne, myName, oppName, streamerNameRegex]);
 
   const playerNames = useMemo<[string, string]>(
     () => [amIPlayerOne ? myName : oppName, amIPlayerOne ? oppName : myName],
@@ -123,9 +179,10 @@ export default function ChatBox({
     prevChatLengthRef.current = currentLength;
     prevChatFilterRef.current = chatFilter;
 
-    if (hasNewMessages || filterChanged || displayTyping) {
-      scrollToBottom();
-    }
+    if (!hasNewMessages && !filterChanged && !displayTyping) return;
+    if (!filterChanged && !isPinnedToBottomRef.current) return;
+
+    scrollToBottomSoon();
   }, [chatLog, chatFilter, displayTyping]);
 
   return (
@@ -182,19 +239,25 @@ export default function ChatBox({
       )}
       <ChessAdvantageTracker />
       <div className={styles.chatBoxInner}>
-        <div className={styles.chatBox} ref={chatBoxRef}>
-          <GameLogMessages
-            chatLog={chatLog}
-            chatFilter={chatFilter}
-            transformMessage={transformMessage}
-            playerNames={playerNames}
-          />
-          {displayTyping && (
-            <div className={styles.typingIndicator} ref={messagesEndRef}>
-              <em>{t('CHAT.TYPING')}</em>
-            </div>
-          )}
-          {!displayTyping && <div ref={messagesEndRef} />}
+        <div
+          className={styles.chatBox}
+          ref={chatBoxRef}
+          onScroll={handleScroll}
+        >
+          <div ref={chatContentRef}>
+            <GameLogMessages
+              chatLog={chatLog}
+              chatFilter={chatFilter}
+              transformMessage={transformMessage}
+              playerNames={playerNames}
+            />
+            {displayTyping && (
+              <div className={styles.typingIndicator}>
+                <em>{t('CHAT.TYPING')}</em>
+              </div>
+            )}
+            <div ref={messagesEndRef} className={styles.scrollAnchor} />
+          </div>
         </div>
       </div>
       <ChatInput usePrimary={usePrimary} />

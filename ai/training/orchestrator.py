@@ -32,6 +32,15 @@ from config.settings import SETTINGS
 from ai.model import FaBPolicyValueNetwork, create_model
 from ai.experience_collector import get_global_buffer
 from ai.training.matchup_engine import RoundRobinMatchupEngine
+
+try:
+    from ai.logger import get_logs_dir
+except ImportError:
+    def get_logs_dir() -> str:
+        return os.environ.get("FAB_LOGS_DIR") or "logs"
+import scripts.benchmark_sprt as _benchmark_sprt
+from scripts.benchmark_sprt import run_paired_sprt_benchmark
+_ORIG_RUN_PAIRED_SPRT = run_paired_sprt_benchmark
 from ai.training.process_supervisor import (
     kill_active_processes,
     kill_orphan_bots,
@@ -78,6 +87,7 @@ class GPUTrainingOrchestrator:
         self.deck_rot_idx = 0
         self.matchup_engine = RoundRobinMatchupEngine()
         self._extra: Dict[str, Any] = {}
+        self.teacher_kl_weight: float = float(getattr(SETTINGS, "teacher_kl_weight", 0.25))
         self.model: Optional[FaBPolicyValueNetwork] = None
         self._active_procs: List[tuple] = []
         self._proc_lock = threading.Lock()
@@ -127,6 +137,7 @@ class GPUTrainingOrchestrator:
             "bot_device":          self._extra.get("bot_device", None),
             "train_steps":         self._extra.get("train_steps", 1),
             "matchup_mode":        self._extra.get("matchup_mode", "cross"),
+            "teacher_kl_weight":   self._extra.get("teacher_kl_weight", getattr(self, "teacher_kl_weight", getattr(SETTINGS, "teacher_kl_weight", 0.25))),
         }
 
     # ── Métricas persistidas (API pública para dashboard) ────────
@@ -249,9 +260,9 @@ class GPUTrainingOrchestrator:
             gamma=SETTINGS.lr_scheduler_gamma,
         )
         use_fp16 = bool(cfg.get("fp16", SETTINGS.fp16)) and "cuda" in str(device)
-        try:
+        if hasattr(torch, "amp") and hasattr(torch.amp, "GradScaler"):
             scaler = torch.amp.GradScaler("cuda", enabled=use_fp16)
-        except Exception:
+        else:
             scaler = torch.cuda.amp.GradScaler(enabled=use_fp16)
 
         buffer_cap = int(cfg.get("buffer_capacity", SETTINGS.buffer_capacity))
@@ -378,49 +389,58 @@ class GPUTrainingOrchestrator:
                 bot_env["MKL_NUM_THREADS"] = str(torch_threads)
                 bot_env["TORCH_NUM_THREADS"] = str(torch_threads)
 
+                logs_dir = get_logs_dir()
+                if not os.path.isabs(logs_dir):
+                    logs_dir = os.path.join(BASE_DIR, logs_dir)
+                os.makedirs(logs_dir, exist_ok=True)
+                out_log_path = os.path.join(logs_dir, "bot_client_out.log")
+                err_log_path = os.path.join(logs_dir, "bot_client_err.log")
+
                 for _ in range(num_workers):
                     if not self.is_running:
                         break
                     d1, d2 = self._next_deck_pair(decks_pool)
                     room_id = f"Train_{uuid.uuid4().hex[:8]}"
                     cmd_prefix = ["nice", "-n", "10"] if (os.name != "nt" and shutil.which("nice")) else []
-                    p1 = subprocess.Popen(
-                        cmd_prefix + [
-                            py_bin, os.path.join(BASE_DIR, "bot_client.py"),
-                            "--room", room_id, "--deck", f"decks/{d1}.json",
-                            "--role", "host",  "--name", "Bot1",
-                            "--mcts-sims", str(mcts_sims_val),
-                            "--device", str(bot_device),
-                            "--buffer-capacity", str(buffer_cap),
-                            "--epoch-ratio", str(epoch_ratio),
-                            "--ismcts-concurrency", ismcts_concurrency_val,
-                            "--torch-threads", str(torch_threads),
-                        ],
-                        cwd=BASE_DIR,
-                        env=bot_env,
-                        stdout=open("logs/bot_client_out.log", "a"),
-                        stderr=open("logs/bot_client_err.log", "a"),
-                    )
+                    with open(out_log_path, "a") as out_f, open(err_log_path, "a") as err_f:
+                        p1 = subprocess.Popen(
+                            cmd_prefix + [
+                                py_bin, os.path.join(BASE_DIR, "bot_client.py"),
+                                "--room", room_id, "--deck", f"decks/{d1}.json",
+                                "--role", "host",  "--name", "Bot1",
+                                "--mcts-sims", str(mcts_sims_val),
+                                "--device", str(bot_device),
+                                "--buffer-capacity", str(buffer_cap),
+                                "--epoch-ratio", str(epoch_ratio),
+                                "--ismcts-concurrency", ismcts_concurrency_val,
+                                "--torch-threads", str(torch_threads),
+                            ],
+                            cwd=BASE_DIR,
+                            env=bot_env,
+                            stdout=out_f,
+                            stderr=err_f,
+                        )
                     with self._proc_lock:
                         self._active_procs.append((p1, None))
                     time.sleep(0.2)
-                    p2 = subprocess.Popen(
-                        cmd_prefix + [
-                            py_bin, os.path.join(BASE_DIR, "bot_client.py"),
-                            "--room", room_id, "--deck", f"decks/{d2}.json",
-                            "--role", "join",  "--name", "Bot2",
-                            "--mcts-sims", str(mcts_sims_val),
-                            "--device", str(bot_device),
-                            "--buffer-capacity", str(buffer_cap),
-                            "--epoch-ratio", str(epoch_ratio),
-                            "--ismcts-concurrency", ismcts_concurrency_val,
-                            "--torch-threads", str(torch_threads),
-                        ],
-                        cwd=BASE_DIR,
-                        env=bot_env,
-                        stdout=open("logs/bot_client_out.log", "a"),
-                        stderr=open("logs/bot_client_err.log", "a"),
-                    )
+                    with open(out_log_path, "a") as out_f, open(err_log_path, "a") as err_f:
+                        p2 = subprocess.Popen(
+                            cmd_prefix + [
+                                py_bin, os.path.join(BASE_DIR, "bot_client.py"),
+                                "--room", room_id, "--deck", f"decks/{d2}.json",
+                                "--role", "join",  "--name", "Bot2",
+                                "--mcts-sims", str(mcts_sims_val),
+                                "--device", str(bot_device),
+                                "--buffer-capacity", str(buffer_cap),
+                                "--epoch-ratio", str(epoch_ratio),
+                                "--ismcts-concurrency", ismcts_concurrency_val,
+                                "--torch-threads", str(torch_threads),
+                            ],
+                            cwd=BASE_DIR,
+                            env=bot_env,
+                            stdout=out_f,
+                            stderr=err_f,
+                        )
                     with self._proc_lock:
                         self._active_procs[-1] = (p1, p2)
                     batch_rooms.append((room_id, d1, d2))
@@ -494,7 +514,7 @@ class GPUTrainingOrchestrator:
             # ── 4. Carregar último sumário de partida ───────────────
             if batch_rooms:
                 last_room = batch_rooms[-1][0]
-                summary_file = os.path.join(BASE_DIR, "logs", f"{last_room}_summary.log")
+                summary_file = os.path.join(BASE_DIR, get_logs_dir(), f"{last_room}_summary.log")
                 if os.path.exists(summary_file):
                     try:
                         with open(summary_file, "r", encoding="utf-8") as sf:
@@ -560,14 +580,14 @@ class GPUTrainingOrchestrator:
             if games_since_save >= save_interval and (self.stats["epochs_completed"] > last_saved_epoch or newly_ingested > 0):
                 games_since_save = 0
                 last_saved_epoch = self.stats["epochs_completed"]
-                self._save_checkpoint(self.model, buffer)
+                self._save_checkpoint(self.model, buffer, epoch=last_saved_epoch)
 
             if newly_ingested == 0 and headless_samples_ingested == 0:
                 time.sleep(0.05)
 
         # Ao parar, garante que salva o estado final de forma síncrona
         if self.model is not None:
-            self._save_checkpoint(self.model, buffer, async_save=False)
+            self._save_checkpoint(self.model, buffer, async_save=False, epoch=self.stats.get("epochs_completed"))
         self.save_metrics()
 
     # ── Helpers internos ──────────────────────────────────────────
@@ -576,7 +596,7 @@ class GPUTrainingOrchestrator:
         self,
         model: FaBPolicyValueNetwork,
         optimizer: torch.optim.Optimizer,
-        scaler: torch.cuda.amp.GradScaler,
+        scaler: Any,
         buffer,
         device: torch.device,
         batch_size: int,
@@ -602,24 +622,120 @@ class GPUTrainingOrchestrator:
 
         autocast_ctx = torch.amp.autocast("cuda", enabled=use_amp) if hasattr(torch, "amp") and hasattr(torch.amp, "autocast") else torch.cuda.amp.autocast(enabled=use_amp)
         with autocast_ctx:
-            policy_logits, value_preds, aux_preds = model(states_b, return_aux=True)
+            has_ptr = aux_targets.get("has_pointer_data") if isinstance(aux_targets, dict) else None
+            use_pointer = (
+                has_ptr is not None
+                and bool(has_ptr.any())
+                and hasattr(model, "forward_pointer")
+                and isinstance(aux_targets, dict)
+                and "token_card_ids" in aux_targets
+            )
+            self.teacher_kl_weight = float(self.config.get("teacher_kl_weight", getattr(SETTINGS, "teacher_kl_weight", 0.25)))
+            teacher_pol = aux_targets.get("teacher_policy") if isinstance(aux_targets, dict) else None
 
-            log_probs  = F.log_softmax(policy_logits, dim=-1)
-            # Perdas individuais por amostra
-            sample_loss_policy = -(policies_b * log_probs).sum(dim=-1)
+            if use_pointer:
+                ptr_mask = has_ptr.bool().to(states_b.device)
+                leg_mask = ~ptr_mask
+                act_counts_p = aux_targets["act_counts"][ptr_mask]
+                logits_k, ptr_value, ptr_aux = model.forward_pointer(
+                    token_card_ids=aux_targets["token_card_ids"][ptr_mask],
+                    token_zones=aux_targets["token_zones"][ptr_mask],
+                    token_owners=aux_targets["token_owners"][ptr_mask],
+                    token_scalars=aux_targets["token_scalars"][ptr_mask],
+                    global_vec=states_b[ptr_mask, :64],
+                    act_kinds=aux_targets["act_kinds"][ptr_mask],
+                    act_token_idxs=aux_targets["act_token_idxs"][ptr_mask],
+                    act_features=aux_targets["act_features"][ptr_mask],
+                    act_counts=act_counts_p,
+                    return_aux=True,
+                )
+                k_dim = logits_k.size(-1)
+                ptr_log_probs = F.log_softmax(logits_k.float(), dim=-1)
+                ptr_probs = ptr_log_probs.exp()
+                arange_k = torch.arange(k_dim, device=logits_k.device).unsqueeze(0)
+                valid_k_mask = arange_k < act_counts_p.to(device=logits_k.device, dtype=torch.long).view(-1, 1)
+
+                target_p = policies_b[ptr_mask, :k_dim].float() * valid_k_mask.float()
+                t_sum = target_p.sum(dim=-1, keepdim=True)
+                has_target_p = (t_sum.squeeze(-1) > 1e-6).float()
+                target_p = torch.where(t_sum > 1e-6, target_p / t_sum.clamp(min=1e-6), target_p)
+                ptr_loss_policy = -(target_p * ptr_log_probs).sum(dim=-1) * has_target_p
+
+                if teacher_pol is not None and self.teacher_kl_weight > 0:
+                    t_ptr = teacher_pol[ptr_mask, :k_dim].float() * valid_k_mask.float()
+                    tp_sum = t_ptr.sum(dim=-1, keepdim=True)
+                    has_t_ptr = (tp_sum.squeeze(-1) > 1e-6).float()
+                    t_ptr_norm = torch.where(tp_sum > 1e-6, t_ptr / tp_sum.clamp(min=1e-6), valid_k_mask.float())
+                    kl_terms = ptr_probs * (ptr_log_probs - torch.log(t_ptr_norm.clamp(min=1e-6)))
+                    kl_ptr = (kl_terms * valid_k_mask.float()).sum(dim=-1).clamp(min=0.0) * has_t_ptr
+                    ptr_loss_policy = ptr_loss_policy + self.teacher_kl_weight * kl_ptr
+
+                ptr_entropy = -(ptr_probs.detach() * ptr_log_probs.detach() * valid_k_mask.float()).sum(dim=-1)
+
+                if bool(leg_mask.any()):
+                    leg_logits, leg_value, leg_aux = model(states_b[leg_mask], return_aux=True)
+                    leg_log_probs = F.log_softmax(leg_logits.float(), dim=-1)
+                    leg_probs = leg_log_probs.exp()
+                    leg_loss_policy = -(policies_b[leg_mask].float() * leg_log_probs).sum(dim=-1)
+                    leg_entropy = -(leg_probs.detach() * leg_log_probs.detach()).sum(dim=-1)
+
+                    bsz = states_b.size(0)
+                    out_dev = logits_k.device
+                    ptr_mask_out = ptr_mask.to(out_dev)
+                    leg_mask_out = leg_mask.to(out_dev)
+
+                    sample_loss_policy = torch.zeros(bsz, device=out_dev, dtype=torch.float32)
+                    sample_loss_policy[ptr_mask_out] = ptr_loss_policy
+                    sample_loss_policy[leg_mask_out] = leg_loss_policy
+
+                    value_preds = torch.zeros((bsz, 1), device=out_dev, dtype=torch.float32)
+                    value_preds[ptr_mask_out] = ptr_value.view(-1, 1).float()
+                    value_preds[leg_mask_out] = leg_value.view(-1, 1).float()
+
+                    aux_preds = {
+                        "delta_hp": torch.zeros((bsz, 1), device=out_dev, dtype=torch.float32),
+                        "turn_dmg": torch.zeros((bsz, 1), device=out_dev, dtype=torch.float32),
+                    }
+                    aux_preds["delta_hp"][ptr_mask_out] = ptr_aux["delta_hp"].view(-1, 1).float()
+                    aux_preds["delta_hp"][leg_mask_out] = leg_aux["delta_hp"].view(-1, 1).float()
+                    aux_preds["turn_dmg"][ptr_mask_out] = ptr_aux["turn_dmg"].view(-1, 1).float()
+                    aux_preds["turn_dmg"][leg_mask_out] = leg_aux["turn_dmg"].view(-1, 1).float()
+
+                    sample_entropy = torch.zeros(bsz, device=out_dev, dtype=torch.float32)
+                    sample_entropy[ptr_mask_out] = ptr_entropy
+                    sample_entropy[leg_mask_out] = leg_entropy
+                else:
+                    sample_loss_policy = ptr_loss_policy
+                    value_preds = ptr_value.float()
+                    aux_preds = {k: v.float() for k, v in ptr_aux.items()}
+                    sample_entropy = ptr_entropy
+            else:
+                policy_logits, value_preds, aux_preds = model(states_b, return_aux=True)
+
+                log_probs  = F.log_softmax(policy_logits.float(), dim=-1)
+                probs      = log_probs.exp()
+                # Perdas individuais por amostra
+                sample_loss_policy = -(policies_b.float() * log_probs).sum(dim=-1)
+                if teacher_pol is not None and self.teacher_kl_weight > 0 and teacher_pol.shape == probs.shape:
+                    t_leg = teacher_pol.float()
+                    valid_t = (t_leg.sum(dim=-1) > 1e-6).float()
+                    kl_teacher = (probs * (log_probs - torch.log(t_leg.clamp(min=1e-6)))).sum(dim=-1).clamp(min=0.0) * valid_t
+                    sample_loss_policy = sample_loss_policy + self.teacher_kl_weight * kl_teacher
+                sample_entropy = -(probs.detach() * log_probs.detach()).sum(dim=-1)
+
             use_huber = bool(self.config.get("use_huber_loss", True))
             if use_huber:
-                sample_loss_value = F.smooth_l1_loss(value_preds.squeeze(-1), values_b.squeeze(-1), reduction="none", beta=1.0)
+                sample_loss_value = F.smooth_l1_loss(value_preds.float().squeeze(-1), values_b.float().squeeze(-1), reduction="none", beta=1.0)
             else:
-                sample_loss_value = (value_preds.squeeze(-1) - values_b.squeeze(-1)) ** 2
+                sample_loss_value = (value_preds.float().squeeze(-1) - values_b.float().squeeze(-1)) ** 2
 
             # Ponderação por Importance Sampling (Schaul et al. 2016)
-            loss_policy = (is_weights_b * sample_loss_policy).mean()
-            loss_value  = (is_weights_b * sample_loss_value).mean()
+            loss_policy = (is_weights_b.float() * sample_loss_policy).mean()
+            loss_value  = (is_weights_b.float() * sample_loss_value).mean()
 
             # Alvos Auxiliares KataGo (David J. Wu, 2019)
-            loss_aux_delta = F.mse_loss(aux_preds["delta_hp"].squeeze(-1), aux_targets["delta_hp"].squeeze(-1))
-            loss_aux_dmg   = F.mse_loss(aux_preds["turn_dmg"].squeeze(-1), aux_targets["turn_dmg"].squeeze(-1))
+            loss_aux_delta = F.mse_loss(aux_preds["delta_hp"].float().squeeze(-1), aux_targets["delta_hp"].float().squeeze(-1))
+            loss_aux_dmg   = F.mse_loss(aux_preds["turn_dmg"].float().squeeze(-1), aux_targets["turn_dmg"].float().squeeze(-1))
             aux_loss = 0.2 * (loss_aux_delta + loss_aux_dmg)
 
             val_weight = float(self.config.get("value_loss_weight", 0.5))
@@ -632,14 +748,11 @@ class GPUTrainingOrchestrator:
         scaler.update()
 
         with torch.no_grad():
-            detached_log_p = log_probs.detach()
-            probs = detached_log_p.exp()
-            entropy_elem = -probs * detached_log_p
-            raw_entropy = entropy_elem.sum(dim=-1).mean() / float(np.log(2))
-            raw_val_mean = value_preds.mean()
+            raw_entropy = sample_entropy.detach().mean() / float(np.log(2))
+            raw_val_mean = value_preds.detach().mean()
             metrics_gpu = torch.stack([loss_policy, loss_value, total_loss, raw_entropy, raw_val_mean]).detach()
             if batch_indices is not None and hasattr(buffer, "update_priorities"):
-                val_err_gpu = torch.abs(value_preds.squeeze(-1) - values_b.squeeze(-1)).detach()
+                val_err_gpu = torch.abs(value_preds.squeeze(-1) - values_b.squeeze(-1)).detach() + 0.5 * sample_loss_policy.detach().clamp(max=4.0)
                 combined_cpu = torch.cat([metrics_gpu, val_err_gpu.flatten()]).cpu().numpy()
                 m_list = combined_cpu[:5].tolist()
                 buffer.update_priorities(batch_indices, combined_cpu[5:])
@@ -694,14 +807,56 @@ class GPUTrainingOrchestrator:
     @staticmethod
     def _get_all_decks() -> List[str]:
         try:
-            from deck_manager.repository import list_saved_decks
-            return [d["slug"] for d in list_saved_decks()]
+            from deck_manager.repository import list_saved_decks, list_cc_legal_decks
+            if str(getattr(SETTINGS, "active_format", "cc")).lower() == "cc":
+                decks = list_cc_legal_decks() or list_saved_decks()
+            else:
+                decks = list_saved_decks()
+            return [d["slug"] for d in decks]
         except Exception:
             return []
 
+    def evaluate_and_gate_with_sprt(
+        self,
+        challenger_model: FaBPolicyValueNetwork,
+        decks_pool: Optional[List[str]] = None,
+        max_pairs: int = 8,
+    ) -> Dict[str, Any]:
+        """
+        Avalia challenger_model contra SETTINGS.teacher_checkpoint via SPRT pareado espelhado.
+        Somente quando aprovado ('accept') reduz self.teacher_kl_weight.
+        """
+        device_str = str(self.config.get("device", "cpu"))
+        ckpt_path = str(SETTINGS.teacher_checkpoint) if os.path.exists(str(SETTINGS.teacher_checkpoint)) else None
+        baseline_model, _ = create_model(checkpoint_path=ckpt_path, device=device_str)
+        baseline_model.eval()
+
+        pool = decks_pool or self._get_all_decks()
+        mcts_sims = int(self.config.get("mcts_sims", 8))
+
+        sprt_fn = run_paired_sprt_benchmark
+        if sprt_fn is _ORIG_RUN_PAIRED_SPRT and _benchmark_sprt.run_paired_sprt_benchmark is not _ORIG_RUN_PAIRED_SPRT:
+            sprt_fn = _benchmark_sprt.run_paired_sprt_benchmark
+
+        res = sprt_fn(
+            challenger_model=challenger_model,
+            baseline_model=baseline_model,
+            decks_pool=pool,
+            max_pairs=max_pairs,
+            mcts_sims=mcts_sims,
+            device=device_str,
+        )
+        if res.get("status") == "accept":
+            cur_kl = float(getattr(self, "teacher_kl_weight", getattr(SETTINGS, "teacher_kl_weight", 0.25)))
+            self.teacher_kl_weight = max(0.05, cur_kl * 0.85)
+            if "teacher_kl_weight" in self._extra:
+                self._extra["teacher_kl_weight"] = self.teacher_kl_weight
+        return res
+
     def _update_elo(self, room_id: str, d1_slug: str, d2_slug: str):
-        m1_path = os.path.join(BASE_DIR, "logs", f"{room_id}_Bot1.json")
-        m2_path = os.path.join(BASE_DIR, "logs", f"{room_id}_Bot2.json")
+        logs_dir = get_logs_dir()
+        m1_path = os.path.join(BASE_DIR, logs_dir, f"{room_id}_Bot1.json")
+        m2_path = os.path.join(BASE_DIR, logs_dir, f"{room_id}_Bot2.json")
         if not (os.path.exists(m1_path) and os.path.exists(m2_path)):
             return
         try:
@@ -732,14 +887,24 @@ class GPUTrainingOrchestrator:
             pass
 
     @classmethod
-    def _save_checkpoint(cls, model: FaBPolicyValueNetwork, buffer, async_save: bool = True):
+    def _save_checkpoint(
+        cls,
+        model: FaBPolicyValueNetwork,
+        buffer,
+        async_save: bool = True,
+        epoch: Optional[int] = None,
+    ):
         os.makedirs(SETTINGS.checkpoint_dir, exist_ok=True)
         state_dict_cpu = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
 
         def _do_save():
             try:
                 torch.save(state_dict_cpu, SETTINGS.teacher_checkpoint)
-                buffer.save()
+                if epoch is not None:
+                    gen_path = os.path.join(str(SETTINGS.checkpoint_dir), f"gen_{int(epoch):04d}.pt")
+                    torch.save(state_dict_cpu, gen_path)
+                if buffer is not None and hasattr(buffer, "save"):
+                    buffer.save()
                 print(f"[Treinador] 💾 Checkpoint salvo: {SETTINGS.teacher_checkpoint}", flush=True)
             except Exception as e:
                 print(f"[Treinador] ⚠ Erro ao salvar checkpoint: {e}", flush=True)

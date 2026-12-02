@@ -28,6 +28,7 @@ from collections.abc import Mapping
 # ══════════════════════════════════════════════════════════════════
 
 _CARD_EMBEDDINGS_TABLE: Optional[torch.Tensor] = None
+_CARD_EMBEDDINGS_BY_DEVICE: Dict[torch.device, torch.Tensor] = {}
 _CARD_EMBEDDINGS_NP: Optional[np.ndarray] = None
 _CARD_EMBEDDINGS_LAST_TENSOR: Optional[Any] = None
 _CARD_TO_IDX: Optional[Dict[str, int]] = None
@@ -54,6 +55,15 @@ def _get_card_embeddings_table() -> Tuple[torch.Tensor, Dict[str, int]]:
             _CARD_TO_IDX = {"<PAD>": 0}
 
     return _CARD_EMBEDDINGS_TABLE, _CARD_TO_IDX
+
+
+def _get_card_embeddings_for_device(dev: torch.device) -> torch.Tensor:
+    table, _ = _get_card_embeddings_table()
+    cached = _CARD_EMBEDDINGS_BY_DEVICE.get(dev)
+    if cached is None or cached.shape != table.shape:
+        cached = table.to(dev)
+        _CARD_EMBEDDINGS_BY_DEVICE[dev] = cached
+    return cached
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -187,6 +197,173 @@ class FaBCardTransformerNetwork(nn.Module):
             nn.ReLU(),
         )
 
+        # 9. Pointer Action-In-Input Architecture (padrão RLCard DMC / DouZero)
+        self.owner_embedding = nn.Embedding(3, hidden_dim)
+        self.ext_zone_embedding = nn.Embedding(12, hidden_dim)
+        self.token_scalar_proj = nn.Linear(4, hidden_dim)
+        self.action_kind_embedding = nn.Embedding(10, 32)
+        self.special_token_embedding = nn.Embedding(10, hidden_dim)
+        self.pointer_action_head = nn.Sequential(
+            nn.Linear(hidden_dim * 2 + 32 + 8, hidden_dim),
+            nn.LayerNorm(hidden_dim),
+            nn.GELU(),
+            nn.Linear(hidden_dim, 1),
+        )
+
+    def encode_observation_tokens(
+        self,
+        token_card_ids: torch.Tensor,
+        token_zones: torch.Tensor,
+        token_owners: torch.Tensor,
+        token_scalars: torch.Tensor,
+        global_vec: torch.Tensor,
+    ) -> Tuple[torch.Tensor, torch.Tensor]:
+        """
+        Codifica os tokens estruturados da Observation (MAX_OBS_TOKENS=32) e o vetor global (64-dim).
+        Retorna (encoded_tokens [B, T, H], fused [B, H]).
+        """
+        dev = self.slot_zones.device
+        if token_card_ids.dim() == 1:
+            token_card_ids = token_card_ids.unsqueeze(0)
+            token_zones = token_zones.unsqueeze(0)
+            token_owners = token_owners.unsqueeze(0)
+            token_scalars = token_scalars.unsqueeze(0)
+            global_vec = global_vec.unsqueeze(0)
+
+        ids = token_card_ids.to(device=dev, dtype=torch.long)
+        zones = token_zones.to(device=dev, dtype=torch.long).clamp(0, 11)
+        owners = token_owners.to(device=dev, dtype=torch.long).clamp(0, 2)
+        scalars = token_scalars.to(device=dev, dtype=torch.float32)
+        g_vec = global_vec.to(device=dev, dtype=torch.float32)
+
+        table = _get_card_embeddings_for_device(dev)
+        ids_clamped = ids.clamp(0, max(0, table.shape[0] - 1))
+        card_embs = table[ids_clamped]  # [B, T, 48]
+
+        h_tokens = (
+            self.card_proj(card_embs)
+            + self.ext_zone_embedding(zones)
+            + self.owner_embedding(owners)
+            + self.token_scalar_proj(scalars)
+        )
+
+        valid_tokens = (ids > 0) | (zones > 0)
+        padding_mask = ~valid_tokens
+        all_pad = padding_mask.all(dim=-1)
+        if all_pad.any():
+            padding_mask = padding_mask.clone()
+            padding_mask[:, 0] = padding_mask[:, 0] & ~all_pad
+
+        encoded_tokens = self.transformer(h_tokens, src_key_padding_mask=padding_mask)
+        h_global = self.global_proj(g_vec).unsqueeze(1)
+        attn_out, _ = self.cross_attn(
+            query=h_global,
+            key=encoded_tokens,
+            value=encoded_tokens,
+            key_padding_mask=padding_mask,
+        )
+        h_context = self.cross_norm(h_global + attn_out).squeeze(1)
+        mask_weights = valid_tokens.float().unsqueeze(-1)
+        token_pool = (encoded_tokens * mask_weights).sum(dim=1) / mask_weights.sum(dim=1).clamp(min=1.0)
+        fused = self.fusion_fc(torch.cat([h_context, token_pool], dim=-1))
+        return encoded_tokens, fused
+
+    def forward_pointer(
+        self,
+        token_card_ids: torch.Tensor,
+        token_zones: torch.Tensor,
+        token_owners: torch.Tensor,
+        token_scalars: torch.Tensor,
+        global_vec: torch.Tensor,
+        act_kinds: torch.Tensor,
+        act_token_idxs: torch.Tensor,
+        act_features: torch.Tensor,
+        act_counts: Optional[torch.Tensor] = None,
+        return_aux: bool = False,
+    ) -> Tuple[torch.Tensor, torch.Tensor] | Tuple[torch.Tensor, torch.Tensor, Dict[str, torch.Tensor]]:
+        """
+        Forward pass Action-In-Input com Pointer para os tokens codificados da Observation.
+        Avalia dinamicamente cada ação legal k in {0..K-1} apontando para seu token-fonte.
+        """
+        encoded_tokens, fused = self.encode_observation_tokens(
+            token_card_ids, token_zones, token_owners, token_scalars, global_vec
+        )
+        dev = encoded_tokens.device
+        if act_kinds.dim() == 1:
+            act_kinds = act_kinds.unsqueeze(0)
+            act_token_idxs = act_token_idxs.unsqueeze(0)
+            act_features = act_features.unsqueeze(0)
+
+        kinds = act_kinds.to(device=dev, dtype=torch.long).clamp(0, 9)
+        t_idxs = act_token_idxs.to(device=dev, dtype=torch.long)
+        a_feats = act_features.to(device=dev, dtype=torch.float32)
+
+        B, K = kinds.shape
+        T, H = encoded_tokens.shape[1], encoded_tokens.shape[2]
+
+        is_token_ptr = (t_idxs >= 0) & (t_idxs < T)
+        safe_idxs = t_idxs.clamp(0, max(0, T - 1)).unsqueeze(-1).expand(B, K, H)
+        gathered_tokens = torch.gather(encoded_tokens, dim=1, index=safe_idxs)
+        special_tokens = self.special_token_embedding(kinds)
+        src = torch.where(is_token_ptr.unsqueeze(-1), gathered_tokens, special_tokens)
+
+        fused_exp = fused.unsqueeze(1).expand(B, K, H)
+        kind_emb = self.action_kind_embedding(kinds)
+        head_in = torch.cat([src, fused_exp, kind_emb, a_feats], dim=-1)
+        logits = self.pointer_action_head(head_in).squeeze(-1)
+
+        if act_counts is not None:
+            counts = act_counts.to(device=dev, dtype=torch.long).view(B, 1)
+            arange_k = torch.arange(K, device=dev).unsqueeze(0)
+            logits = logits.masked_fill(arange_k >= counts, -1e4)
+
+        value = self.value_head(self.value_dropout(fused))
+        if return_aux:
+            aux_dict = {
+                "delta_hp": self.aux_delta_hp(fused),
+                "turn_dmg": self.aux_turn_dmg(fused),
+            }
+            return logits, value, aux_dict
+
+        return logits, value
+
+    def evaluate_decision(
+        self,
+        decision: Any,
+        device: Optional[str] = None,
+    ) -> Tuple[np.ndarray, float]:
+        """
+        Avalia um objeto Decision de ai.env.decision via forward_pointer para as K ações legais.
+        Retorna (probs_k: np.ndarray de shape (K,) somando 1.0, value: float).
+        """
+        legal_actions = getattr(decision, "legal_actions", ())
+        k = len(legal_actions)
+        if k == 0:
+            return np.zeros(0, dtype=np.float32), 0.0
+
+        if self.training:
+            self.eval()
+        obs = decision.obs
+        kinds = np.array([int(a.kind) for a in legal_actions], dtype=np.int64)
+        t_idxs = np.array([int(a.token_idx) for a in legal_actions], dtype=np.int64)
+        feats = np.stack([np.asarray(a.features, dtype=np.float32)[:8] for a in legal_actions], axis=0)
+
+        with torch.inference_mode():
+            logits, val = self.forward_pointer(
+                token_card_ids=torch.from_numpy(np.asarray(obs.token_card_ids)),
+                token_zones=torch.from_numpy(np.asarray(obs.token_zones)),
+                token_owners=torch.from_numpy(np.asarray(obs.token_owners)),
+                token_scalars=torch.from_numpy(np.asarray(obs.token_scalars, dtype=np.float32)),
+                global_vec=torch.from_numpy(np.asarray(obs.global_vec, dtype=np.float32)),
+                act_kinds=torch.from_numpy(kinds),
+                act_token_idxs=torch.from_numpy(t_idxs),
+                act_features=torch.from_numpy(feats),
+            )
+            probs_t = F.softmax(logits, dim=-1)
+            probs = probs_t.cpu().numpy()[0]
+            value = float(val.cpu().item())
+        return probs, value
+
     def _encode_fused(self, x: torch.Tensor) -> torch.Tensor:
         batch_size = x.shape[0]
         global_features = x[:, :64]
@@ -229,6 +406,20 @@ class FaBCardTransformerNetwork(nn.Module):
         """
         fused = self._encode_fused(x)
         policy_logits = self.policy_head(fused)
+        if self.training and torch.is_grad_enabled():
+            ptr_zero = sum(
+                p.sum()
+                for m in (
+                    self.owner_embedding,
+                    self.ext_zone_embedding,
+                    self.token_scalar_proj,
+                    self.action_kind_embedding,
+                    self.special_token_embedding,
+                    self.pointer_action_head,
+                )
+                for p in m.parameters()
+            ) * 0.0
+            policy_logits = policy_logits + ptr_zero
         value = self.value_head(self.value_dropout(fused))
 
         if return_aux:
@@ -427,6 +618,185 @@ class FaBCardTransformerNetwork(nn.Module):
             vec[27] = blue_cnt / total_seen
             vec[28] = red_cnt / total_seen
 
+        # Information State Público do Oponente e da Combat Chain (Índices 29 a 63)
+        o_hand_cnt = float(state.get("opponentHandCount", state.get("theirHandCount", len(state.get("opponentHand") or ()))) or 0)
+        o_deck_cnt = float(state.get("opponentDeckCount", state.get("theirDeckCount", len(state.get("opponentDeck") or ()))) or 0)
+        o_grave = state.get("opponentDiscard", state.get("theirDiscard", ())) or ()
+        o_banish = state.get("opponentBanish", state.get("theirBanish", ())) or ()
+        o_arsenal = state.get("opponentArsenal", state.get("opponentArse", state.get("theirArsenal", ()))) or ()
+
+        vec[29] = min(o_hand_cnt / 8.0, 1.0)
+        vec[30] = min(o_deck_cnt / 60.0, 1.0)
+        vec[31] = min(float(len(o_grave)) / 40.0, 1.0)
+        vec[32] = min(float(len(o_banish)) / 20.0, 1.0)
+        vec[33] = min(float(len(o_arsenal)) / 2.0, 1.0)
+
+        o_equip = state.get("opponentEquipment", state.get("theirEquipment", ())) or ()
+        o_eq_def = 0.0
+        o_eq_active = 0
+        o_wep_pow = 0.0
+        if isinstance(o_equip, (list, tuple)):
+            for eq in o_equip:
+                if isinstance(eq, Mapping):
+                    is_broken = bool(eq.get("broken") or eq.get("isBroken") or eq.get("status") == 0 or eq.get("numUses") == 0)
+                    eq_id = str(eq.get("cardNumber") or eq.get("name", "")).lower().strip()
+                    eq_idx = c2idx.get(eq_id, 0)
+                    if not is_broken:
+                        o_eq_active += 1
+                        if "defense" in eq or "block" in eq or "defenseValue" in eq:
+                            o_eq_def += max(0.0, float(eq.get("defense", eq.get("block", eq.get("defenseValue", 0))) or 0))
+                        elif 0 < eq_idx < len(table_np):
+                            o_eq_def += max(0.0, float(table_np[eq_idx, 2] * 5.0))
+                    if "power" in eq or "attackPower" in eq:
+                        w_pow = float(eq.get("power", eq.get("attackPower", 0)) or 0)
+                    elif 0 < eq_idx < len(table_np):
+                        w_pow = float(table_np[eq_idx, 1] * 10.0)
+                    else:
+                        w_pow = 0.0
+                    if w_pow > o_wep_pow:
+                        o_wep_pow = w_pow
+                elif isinstance(eq, str) and eq:
+                    o_eq_active += 1
+                    eq_idx = c2idx.get(eq.lower().strip(), 0)
+                    if 0 < eq_idx < len(table_np):
+                        o_eq_def += max(0.0, float(table_np[eq_idx, 2] * 5.0))
+                        w_pow = float(table_np[eq_idx, 1] * 10.0)
+                        if w_pow > o_wep_pow:
+                            o_wep_pow = w_pow
+
+        o_weapons = state.get("opponentWeapons", state.get("theirWeapons", ())) or ()
+        if isinstance(o_weapons, (list, tuple)):
+            for wep in o_weapons:
+                if isinstance(wep, Mapping):
+                    w_pow = float(wep.get("power", wep.get("attackPower", 0)) or 0)
+                    if w_pow <= 0.0:
+                        w_id = str(wep.get("cardNumber") or wep.get("name", "")).lower().strip()
+                        w_idx = c2idx.get(w_id, 0)
+                        if 0 < w_idx < len(table_np):
+                            w_pow = float(table_np[w_idx, 1] * 10.0)
+                    if w_pow > o_wep_pow:
+                        o_wep_pow = w_pow
+                elif isinstance(wep, str) and wep:
+                    w_idx = c2idx.get(wep.lower().strip(), 0)
+                    if 0 < w_idx < len(table_np):
+                        w_pow = float(table_np[w_idx, 1] * 10.0)
+                        if w_pow > o_wep_pow:
+                            o_wep_pow = w_pow
+
+        vec[34] = min(o_eq_def / 10.0, 1.0)
+        vec[35] = min(float(o_eq_active) / 4.0, 1.0)
+        vec[36] = min(o_wep_pow / 8.0, 1.0)
+
+        p_frost = float(state.get("playerFrostbites", 0) or 0)
+        p_blood = float(state.get("playerBloodrot", 0) or 0)
+        p_seismic = float(state.get("playerSeismic", 0) or 0)
+        for t in auras_tokens:
+            if isinstance(t, Mapping):
+                t_slug = str(t.get("cardNumber") or t.get("name", "")).lower()
+                cnt = max(1, int(t.get("counters") or t.get("count") or 1))
+                if "frostbite" in t_slug and not state.get("playerFrostbites"):
+                    p_frost += cnt
+                elif "bloodrot" in t_slug and not state.get("playerBloodrot"):
+                    p_blood += cnt
+                elif "seismic" in t_slug and not state.get("playerSeismic"):
+                    p_seismic += cnt
+        o_runechants = float(state.get("opponentRunechants", state.get("theirRunechants", 0)) or 0)
+        if not o_runechants:
+            for a in (state.get("opponentAuras") or state.get("theirAuras") or ()):
+                if isinstance(a, Mapping) and "runechant" in str(a.get("cardNumber") or a.get("name", "")).lower():
+                    o_runechants += max(1, int(a.get("counters") or a.get("count") or 1))
+        vec[37] = min(p_frost / 5.0, 1.0)
+        vec[38] = min(p_blood / 3.0, 1.0)
+        vec[39] = min(p_seismic / 3.0, 1.0)
+        vec[40] = min(o_runechants / 10.0, 1.0)
+
+        active_chain = state.get("activeChainLink", {})
+        if isinstance(active_chain, Mapping):
+            vec[41] = 1.0 if (active_chain.get("hasGoAgain") or active_chain.get("goAgain") or active_chain.get("has_go_again")) else 0.0
+            vec[42] = 1.0 if (active_chain.get("dominate") or active_chain.get("hasDominate")) else 0.0
+            vec[43] = 1.0 if (active_chain.get("overpower") or active_chain.get("hasOverpower")) else 0.0
+            vec[44] = 1.0 if (active_chain.get("phantasm") or active_chain.get("hasPhantasm")) else 0.0
+            vec[45] = 1.0 if (active_chain.get("hasOnHit") or active_chain.get("onHit") or active_chain.get("wager")) else 0.0
+        vec[46] = min(float(state.get("arcaneDamage", 0) or 0) / 10.0, 1.0)
+
+        vec[47] = min(float(state.get("playerIntellect", 4) or 4) / 5.0, 1.0)
+        vec[48] = min(float(state.get("opponentIntellect", 4) or 4) / 5.0, 1.0)
+        o_pitch = state.get("opponentPitch", state.get("theirPitch", ())) or ()
+        o_seen = (list(o_grave) if isinstance(o_grave, (list, tuple)) else []) + (list(o_pitch) if isinstance(o_pitch, (list, tuple)) else [])
+        if o_seen:
+            o_tot = len(o_seen)
+            o_blue = sum(1 for c in o_seen if "blue" in str(c.get("cardNumber") if isinstance(c, Mapping) else c).lower() or (isinstance(c, Mapping) and c.get("pitch") == 3))
+            o_red = sum(1 for c in o_seen if "red" in str(c.get("cardNumber") if isinstance(c, Mapping) else c).lower() or (isinstance(c, Mapping) and c.get("pitch") == 1))
+            vec[49] = o_blue / o_tot
+            vec[50] = o_red / o_tot
+
+        vec[51] = max(-1.0, min(1.0, (len(deck_cards) - o_deck_cnt) / 60.0))
+
+        hand = state.get("playerHand", ())
+        hand_pwr = 0.0
+        hand_def = 0.0
+        hand_pitch = 0.0
+        if isinstance(hand, (list, tuple)):
+            for c in hand:
+                c_id = ""
+                if isinstance(c, Mapping):
+                    c_id = str(c.get("cardNumber") or c.get("name", "")).lower().strip()
+                elif isinstance(c, str):
+                    c_id = c.lower().strip()
+                c_idx = c2idx.get(c_id, 0)
+                if isinstance(c, Mapping) and ("power" in c or "attackPower" in c):
+                    hand_pwr += max(0.0, float(c.get("power", c.get("attackPower", 0)) or 0))
+                elif 0 < c_idx < len(table_np):
+                    hand_pwr += max(0.0, float(table_np[c_idx, 1] * 10.0))
+
+                if isinstance(c, Mapping) and ("defense" in c or "block" in c or "defenseValue" in c):
+                    hand_def += max(0.0, float(c.get("defense", c.get("block", c.get("defenseValue", 0))) or 0))
+                elif 0 < c_idx < len(table_np):
+                    hand_def += max(0.0, float(table_np[c_idx, 2] * 5.0))
+
+                if isinstance(c, Mapping) and "pitch" in c:
+                    hand_pitch += max(0.0, float(c.get("pitch", 0) or 0))
+                elif 0 < c_idx < len(table_np):
+                    hand_pitch += float(table_np[c_idx, 3] + 2.0 * table_np[c_idx, 4] + 3.0 * table_np[c_idx, 5])
+                elif "blue" in c_id:
+                    hand_pitch += 3.0
+                elif "yellow" in c_id:
+                    hand_pitch += 2.0
+                elif "red" in c_id:
+                    hand_pitch += 1.0
+
+        arsenal = state.get("playerArsenal") or state.get("playerArse") or ()
+        turn_no = float(state.get("turnNo", state.get("turn", state.get("turnNumber", 1))) or 1)
+        vec[52] = min(hand_pwr / 25.0, 1.0)
+        vec[53] = min(hand_def / 15.0, 1.0)
+        vec[54] = min(hand_pitch / 12.0, 1.0)
+        vec[55] = min(float(len(hand) if isinstance(hand, (list, tuple)) else 0) / 8.0, 1.0)
+        vec[56] = min(float(len(arsenal) if isinstance(arsenal, (list, tuple)) else 0) / 2.0, 1.0)
+        vec[57] = min(float(state.get("numChainLinks", len(combat_chain)) or 0) / 6.0, 1.0)
+        vec[58] = min(turn_no / 30.0, 1.0)
+        vec[59] = 1.0 if turn_no <= 1.0 else 0.0
+        vec[60] = 1.0 if bool(state.get("amIActivePlayer", True)) else 0.0
+
+        o_allies = state.get("opponentAllies", state.get("theirAllies", ())) or ()
+        opp_items = state.get("opponentItems") or state.get("theirItems") or ()
+        equip = state.get("playerEquipment", ())
+        p_eq_def = 0.0
+        if isinstance(equip, (list, tuple)):
+            for eq in equip:
+                if isinstance(eq, Mapping):
+                    is_broken = bool(eq.get("broken") or eq.get("isBroken") or eq.get("status") == 0 or eq.get("numUses") == 0)
+                    if not is_broken:
+                        if "defense" in eq or "block" in eq or "defenseValue" in eq:
+                            p_eq_def += max(0.0, float(eq.get("defense", eq.get("block", eq.get("defenseValue", 0))) or 0))
+                        else:
+                            eq_id = str(eq.get("cardNumber") or eq.get("name", "")).lower().strip()
+                            eq_idx = c2idx.get(eq_id, 0)
+                            if 0 < eq_idx < len(table_np):
+                                p_eq_def += max(0.0, float(table_np[eq_idx, 2] * 5.0))
+        vec[61] = min(float(len(o_allies) if isinstance(o_allies, (list, tuple)) else 0) / 5.0, 1.0)
+        vec[62] = min(float(len(opp_items) if isinstance(opp_items, (list, tuple)) else 0) / 5.0, 1.0)
+        vec[63] = min(p_eq_def / 10.0, 1.0)
+
         # ── 2. Preenchimento de Slots de Cartas em O(1) (Índices 64 a 831) ──
         def _fill_slot(slot_idx: int, card_dict_or_name: Any):
             if slot_idx >= NUM_CARD_SLOTS:
@@ -444,30 +814,25 @@ class FaBCardTransformerNetwork(nn.Module):
                 vec[start:end] = table_np[idx]
 
         # Slots 0..7: Mão (até 8 cartas)
-        hand = state.get("playerHand", ())
         if isinstance(hand, (list, tuple)):
             for i, c in enumerate(hand[:8]):
                 _fill_slot(i, c)
 
         # Slots 8..11: Equipamentos (4 slots)
-        equip = state.get("playerEquipment", ())
         if isinstance(equip, (list, tuple)):
             for i, eq in enumerate(equip[:4]):
                 _fill_slot(8 + i, eq)
 
         # Slots 12..13: Arsenal (até 2 slots)
-        arsenal = state.get("playerArsenal") or state.get("playerArse") or ()
         if isinstance(arsenal, (list, tuple)):
             for i, ars in enumerate(arsenal[:2]):
                 _fill_slot(12 + i, ars)
 
         # Slot 14: Active Chain Link
-        active_chain = state.get("activeChainLink", {})
         if isinstance(active_chain, Mapping) and active_chain.get("cardNumber"):
             _fill_slot(14, active_chain.get("cardNumber"))
 
         # Slot 15: Opponent Key Arena Threat (ex: Boom Grenade armada)
-        opp_items = state.get("opponentItems") or state.get("theirItems") or ()
         if isinstance(opp_items, (list, tuple)) and opp_items:
             # Seleciona o primeiro item perigoso da arena
             _fill_slot(15, opp_items[0])
@@ -502,7 +867,12 @@ def create_model(
     base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
     if not checkpoint_path:
-        checkpoint_path = os.path.join(base_dir, "data", "model_latest.pt")
+        env_ckpt_dir = os.environ.get("FAB_CHECKPOINT_DIR")
+        checkpoint_path = (
+            os.path.join(env_ckpt_dir, "model_latest.pt")
+            if env_ckpt_dir
+            else os.path.join(base_dir, "data", "model_latest.pt")
+        )
 
     model = FaBCardTransformerNetwork().to(dev)
 

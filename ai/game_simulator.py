@@ -312,7 +312,7 @@ class GameSimulator:
         return res
 
     @classmethod
-    def simulate_attack(cls, state, action: dict):
+    def simulate_attack(cls, state, action: dict, resolve_combat_heuristically: bool = True):
         """
         Simula a execução de um ataque na fase principal (Phase M).
         Aplica desconto de pitch conforme CR 1.14.2, AP, buffs de equipamento,
@@ -429,6 +429,28 @@ class GameSimulator:
             active_chain["cardNumber"] = act_name
             updates["activeChainLink"] = ImmutableGameState(active_chain)
 
+        is_dominate = bool(action.get("dominate", card_meta.get("dominate", False)))
+        is_overpower = bool(action.get("overpower", card_meta.get("overpower", False)))
+        has_phantasm = bool(action.get("phantasm", card_meta.get("phantasm", False)))
+        has_on_hit = bool(action.get("has_on_hit", card_meta.get("has_on_hit", False)))
+        piercing_val = int(action.get("piercing", card_meta.get("piercing", 0)))
+
+        if not resolve_combat_heuristically:
+            active_chain.update({
+                "cardNumber": act_name,
+                "totalPower": atk_power,
+                "power": atk_power,
+                "hasGoAgain": has_go_again,
+                "dominate": is_dominate,
+                "overpower": is_overpower,
+                "phantasm": has_phantasm,
+                "hasOnHit": has_on_hit,
+                "piercing": piercing_val,
+                "totalDefense": 0,
+            })
+            updates["activeChainLink"] = ImmutableGameState(active_chain)
+            return state.without("_simulated_projected_damage", "currentAttackBuff").replace(**updates)
+
         opp_hp = int(state.get("opponentHealth", state.get("opponentHP", state.get("theirHealth", state.get("theirHP", 40)))))
         opp_hand = list(state.get("opponentHand", []))
 
@@ -445,10 +467,6 @@ class GameSimulator:
             intimidate_count = int(action.get("intimidate_count", 1))
         else:
             intimidate_count = 0
-
-        is_dominate = bool(action.get("dominate", card_meta.get("dominate", False)))
-        is_overpower = bool(action.get("overpower", card_meta.get("overpower", False)))
-        has_phantasm = bool(action.get("phantasm", card_meta.get("phantasm", False)))
 
         # CR 8.3.13: Phantasm Popping (destruído por carta 6+ poder)
         phantasm_popped = False
@@ -562,7 +580,19 @@ class GameSimulator:
             or state.get("combatChainPower", 4)
         )
 
-        if isinstance(block_action, (list, tuple)):
+        is_pass_block = (
+            (isinstance(block_action, Mapping) and str(block_action.get("type", "")).lower() in ("pass", "pass_priority", "pass_block", "no_block"))
+            or (
+                isinstance(block_action, Mapping)
+                and int(block_action.get("mode", 0) or 0) in (99, 100, 101, 31)
+                and not block_action.get("cards")
+                and not block_action.get("defense")
+                and not block_action.get("block")
+            )
+        )
+        if is_pass_block:
+            cards_to_block = []
+        elif isinstance(block_action, (list, tuple)):
             cards_to_block = list(block_action)
         elif isinstance(block_action, Mapping) and "cards" in block_action and isinstance(block_action["cards"], (list, tuple)):
             cards_to_block = list(block_action["cards"])
@@ -698,7 +728,7 @@ class GameSimulator:
         return state.replace(**updates)
 
     @classmethod
-    def simulate_step(cls, state, action: dict, with_vector: bool = True):
+    def simulate_step(cls, state, action: dict, with_vector: bool = True, resolve_combat_heuristically: bool = True):
         """
         Ponto de entrada unificado para simulação de passo.
         """
@@ -708,16 +738,145 @@ class GameSimulator:
         act_type = str(action.get("type", "")).lower()
         phase = str(state.get("turnPhase", state.get("phase", "M"))).upper()
 
-        if phase in ("B", "DEFENSE") and (act_type in ("pass", "no_block", "pass_priority") or "block" in act_type):
+        if phase in ("B", "DEFENSE") and (
+            act_type in ("pass", "no_block", "pass_priority", "pass_block")
+            or "block" in act_type
+            or int(action.get("mode", 0) or 0) in (99, 100, 101, 31)
+        ):
             next_state = cls.simulate_defense(state, action)
-        elif act_type in ("pass", "end_turn", "close_chain", "pass_priority"):
+        elif act_type in ("pass", "end_turn", "close_chain", "pass_priority", "pass_block"):
             next_state = state
         elif "block" in act_type:
             next_state = cls.simulate_defense(state, action)
         elif "pitch" in act_type or phase in ("P", "PDECK"):
             next_state = cls.simulate_pitch(state, action)
         else:
-            next_state = cls.simulate_attack(state, action)
+            next_state = cls.simulate_attack(state, action, resolve_combat_heuristically=resolve_combat_heuristically)
 
         vec = FaBPolicyValueNetwork.extract_state_vector(next_state) if with_vector else None
         return next_state, vec
+
+    @classmethod
+    def get_fast_legal_actions(cls, state: Any) -> List[Dict[str, Any]]:
+        """
+        Enumera de forma ultra-rápida as ações legais para Fase M e Fase B.
+        """
+        raw_tp = state.get("turnPhase", state.get("phase", "M"))
+        if isinstance(raw_tp, Mapping):
+            raw_tp = raw_tp.get("turnPhase", "M")
+        phase = str(raw_tp or "M").upper()
+
+        hand = list(state.get("playerHand") or ())
+        equip = list(state.get("playerEquipment") or ())
+        weapons = list(state.get("playerWeapons") or ())
+
+        if phase in ("B", "BLOCK", "DEFENSE"):
+            actions: List[Dict[str, Any]] = [
+                {"type": "pass_block", "name": "pass_block", "mode": 99}
+            ]
+            active_chain = state.get("activeChainLink") or {}
+            is_dominate = bool(
+                (isinstance(active_chain, Mapping) and active_chain.get("dominate"))
+                or state.get("dominate")
+            )
+            already_blocked_from_hand = bool(
+                isinstance(active_chain, Mapping) and int(active_chain.get("totalDefense", 0) or 0) > 0
+            )
+            if not (is_dominate and already_blocked_from_hand):
+                for idx, c in enumerate(hand):
+                    meta = cls.extract_card_meta(c)
+                    def_val = int(c.get("defense", c.get("block", meta.get("defense", 0))) or 0) if isinstance(c, Mapping) else int(meta.get("defense", 0) or 0)
+                    if def_val > 0:
+                        c_name = meta.get("name") or f"block_{idx}"
+                        actions.append({
+                            "type": "block",
+                            "name": c_name,
+                            "cardNumber": c_name,
+                            "defense": def_val,
+                            "block": def_val,
+                            "pitch": meta.get("pitch", 1),
+                            "mode": 27,
+                            "slot_idx": idx,
+                            "cards": [c],
+                            "raw": c,
+                        })
+            for eq_idx, eq in enumerate(equip):
+                eq_meta = cls.extract_card_meta(eq)
+                def_val = int(eq.get("defense", eq.get("block", eq_meta.get("defense", 0))) or 0) if isinstance(eq, Mapping) else int(eq_meta.get("defense", 0) or 0)
+                is_broken = bool(isinstance(eq, Mapping) and (eq.get("broken") or eq.get("isBroken") or eq.get("exhausted")))
+                if def_val > 0 and not is_broken:
+                    eq_name = eq_meta.get("name") or f"equip_block_{eq_idx}"
+                    actions.append({
+                        "type": "block",
+                        "name": eq_name,
+                        "cardNumber": eq_name,
+                        "defense": def_val,
+                        "block": def_val,
+                        "is_equipment": True,
+                        "mode": 3,
+                        "slot_idx": eq_idx,
+                        "cards": [eq],
+                        "raw": eq,
+                    })
+            return actions
+
+        # Fase M (Main Phase)
+        actions = []
+        ap = int(state.get("playerAP", state.get("actionPoints", 1)) or 0)
+        resources = state.get("playerResources", (0, 0))
+        floating = int(resources[0]) if isinstance(resources, (list, tuple)) and resources else (int(resources) if isinstance(resources, (int, float)) else 0)
+        hand_metas = [cls.extract_card_meta(c) for c in hand]
+        total_pitch = sum(int(m.get("pitch", 0) or 0) for m in hand_metas)
+
+        if ap > 0:
+            weapon_sources = list(weapons)
+            if not weapon_sources:
+                for eq in equip:
+                    if isinstance(eq, Mapping) and "weapon" in str(eq.get("slot", eq.get("type", ""))).lower():
+                        weapon_sources.append(eq)
+            for w_idx, wep in enumerate(weapon_sources):
+                w_meta = cls.extract_card_meta(wep)
+                w_cost = int(wep.get("cost", w_meta.get("cost", 1)) or 0) if isinstance(wep, Mapping) else int(w_meta.get("cost", 1) or 0)
+                w_power = int(wep.get("power", w_meta.get("power", 3)) or 0) if isinstance(wep, Mapping) else int(w_meta.get("power", 3) or 0)
+                is_exhausted = bool(isinstance(wep, Mapping) and (wep.get("exhausted") or wep.get("used")))
+                if not is_exhausted and w_power > 0 and (floating + total_pitch >= w_cost):
+                    w_name = w_meta.get("name") or f"weapon_{w_idx}"
+                    actions.append({
+                        "type": "weapon",
+                        "name": w_name,
+                        "cardNumber": w_name,
+                        "power": w_power,
+                        "cost": w_cost,
+                        "has_go_again": bool(wep.get("has_go_again", w_meta.get("has_go_again", False))) if isinstance(wep, Mapping) else bool(w_meta.get("has_go_again", False)),
+                        "mode": 16,
+                        "slot_idx": w_idx,
+                        "raw": wep,
+                    })
+
+            for idx, (c, meta) in enumerate(zip(hand, hand_metas)):
+                c_cost = int(c.get("cost", meta.get("cost", 0)) or 0) if isinstance(c, Mapping) else int(meta.get("cost", 0) or 0)
+                c_pitch = int(meta.get("pitch", 0) or 0)
+                avail_for_card = floating + (total_pitch - c_pitch)
+                if avail_for_card >= c_cost:
+                    c_name = meta.get("name") or f"hand_{idx}"
+                    actions.append({
+                        "type": "hand",
+                        "name": c_name,
+                        "cardNumber": c_name,
+                        "power": int(c.get("power", meta.get("power", 0)) or 0) if isinstance(c, Mapping) else int(meta.get("power", 0) or 0),
+                        "cost": c_cost,
+                        "pitch": c_pitch,
+                        "defense": int(c.get("defense", meta.get("defense", 0)) or 0) if isinstance(c, Mapping) else int(meta.get("defense", 0) or 0),
+                        "has_go_again": bool(c.get("has_go_again", meta.get("has_go_again", False))) if isinstance(c, Mapping) else bool(meta.get("has_go_again", False)),
+                        "dominate": bool(meta.get("dominate", False)),
+                        "overpower": bool(meta.get("overpower", False)),
+                        "phantasm": bool(meta.get("phantasm", False)),
+                        "has_on_hit": bool(meta.get("has_on_hit", False)),
+                        "piercing": int(meta.get("piercing", 0) or 0),
+                        "mode": 27,
+                        "slot_idx": idx,
+                        "raw": c,
+                    })
+
+        actions.append({"type": "pass_priority", "name": "pass_priority", "mode": 99})
+        return actions

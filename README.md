@@ -116,7 +116,7 @@ O ecossistema integra 6 camadas interconectadas em tempo real:
   - **Modo Cavar (Digging Mode - CR 4.3.2)**: Quando a mão possui dinamicamente `max(2, intellect - 1)` cartas e todas são recursos, arsenala a melhor ação para permitir compras de cartas novas no *End of Turn* e destravar o bot.
   - **Resolução Legal de Armas & Mãos (CR 2.8.2 e CR 3.0)**: Gestão estrita do limite de 2 mãos no sideboard. Armas de duas mãos (2H) ocupam 2 mãos e nunca são combinadas com escudo/off-hand; armas 1H podem ser combinadas com escudo ou segunda arma 1H.
   - **Detecção de Stalemate / Empate Técnico & Anti-Loop**: Decks esgotados (0 cartas) sem dano por 3 turnos ou partidas que atingem o hard cap de turnos (45 em Blitz, 55 em CC) são imediatamente finalizadas como Empate Oficial, liberando os processos e economizando 100% da CPU.
-- **Mapeamento Canônico de 174 Heróis (`HERO_CLASS_REGISTRY`)**: Cobertura de 100% de todos os heróis oficiais de Rathe catalogados no Talishar, associados às suas estratégias especializadas de classe.
+- **Mapeamento Canônico de 187 Heróis (`HERO_CLASS_REGISTRY`)**: Cobertura de 100% de todos os heróis oficiais de Rathe catalogados no Talishar, associados às suas estratégias especializadas de classe e estratégias de classe dupla (`dual_class.py`).
 
 ---
 
@@ -126,7 +126,8 @@ A arquitetura de IA em `ai/` é composta por módulos altamente desacoplados e e
 
 | Módulo | Responsabilidade Principal |
 | :--- | :--- |
-| [`ai/model.py`](ai/model.py) | Rede Neural Transformer Dual-Head (`FaBCardTransformerNetwork`) com Self/Cross-Attention e 832 dimensões de estado. |
+| [`ai/env/`](ai/env/) | Interface única de decisão (`Observation`, `Action`, `Decision` em `ai/env/decision.py` — ADR-0021) com tokens de herói, cartas por zona e histórico público (`action_record`), unificando Sim2Real (Talishar), Headless e Single-Tree IS-MCTS nas 5 fases (`M, B, P, D, ARS`). |
+| [`ai/model.py`](ai/model.py) | Rede Neural Transformer Dual-Head (`FaBCardTransformerNetwork`) com Self/Cross-Attention, 832 dimensões de estado (Information State completo em `vec[0:64]`) e cabeça **Pointer Action-In-Input** (`evaluate_decision` / `forward_pointer` estilo DouZero/RLCard DMC). |
 | [`ai/policy/`](ai/policy/) & [`ai/policy_engine.py`](ai/policy_engine.py) | Motor de decisão tático unificado modular (`constants`, `card_evaluator`, `attack_pruner`, `go_again_resolver`, `defense_pruner`, `pitch_pruner`, `arsenal_pruner`, `engine`). Alterna dinamicamente entre **ISMCTS** (mão oculta) e **MCTS clássico** (informação completa), persiste telemetria direta em `logs/ismcts_decisions.jsonl`, quantifica ameaças On-Hit e resolve defesa por knapsack de breakpoint com fachada raiz retrocompatível. |
 | [`ai/mcts/`](ai/mcts/) | Motores `MCTSEngine` e `ISMCTSEngine` decompostos (`node`, `standard_mcts`, `world_generator`, `ismcts`). Amostragem de mundos (*Deck-Aware World Sampling*) e busca paralela multithread com `ThreadPoolExecutor`. |
 | [`ai/bot_runtime/`](ai/bot_runtime/) & [`bot_client.py`](bot_client.py) | Runtime modular do bot (`lobby_manager`, `match_tracker`, `choice_handler`, `phase_decider`, `client`). Gerencia ciclo de vida de salas, anti-loop heurístico, tratamento de modais e modulação de fases de combate. |
@@ -137,7 +138,7 @@ A arquitetura de IA em `ai/` é composta por módulos altamente desacoplados e e
 | [`ai/equipment_learning.py`](ai/equipment_learning.py) | Motor de aprendizado empírico de equipamentos por experiência pós-partida. Rastreia ativações e bloqueios por herói (`EquipmentTracker`), monitora taxas de vitória e calibra multiplicadores aprendidos dinâmicos $\in [0.5, 2.0]$ em `data/equipment_usage_stats.json`. |
 | [`ai/dynamic_rule_tuner.py`](ai/dynamic_rule_tuner.py) | Auto-tuner dinâmico de pesos heurísticos (ataque, bloqueio, pivot e arsenal) ajustados em tempo real com base nas taxas de vitória empíricas de cada herói em `data/hero_rule_multipliers.json`. |
 | [`ai/blunder_reviewer.py`](ai/blunder_reviewer.py) | Analisador automático de trajetórias para Prioritized Experience Replay (PER). Identifica e pondera blunders (-3.0), imprecisões e viradas brilhantes (+3.0) para acelerar o treinamento neural. |
-| [`ai/hero_strategies/`](ai/hero_strategies/) | Registro canônico de todos os 174 heróis oficiais e estratégias polimórficas por arquétipo/classe. Algoritmos pesados isolados em `knapsack_solver.py`, `turn_planner.py` e `equipment_evaluator.py`, com submódulos dedicados por classe (`guardian`, `warrior`, `brute`, `ninja`, `ranger`, `mechanologist`, `runeblade`, `wizard`, `illusionist`, `assassin`, `merchant`, `teklovossen`). |
+| [`ai/hero_strategies/`](ai/hero_strategies/) | Registro canônico de todos os 187 heróis oficiais e estratégias polimórficas por arquétipo/classe e classe dupla. Algoritmos pesados isolados em `knapsack_solver.py`, `turn_planner.py` e `equipment_evaluator.py`, com submódulos dedicados por classe (`guardian`, `warrior`, `brute`, `ninja`, `ranger`, `mechanologist`, `runeblade`, `wizard`, `illusionist`, `assassin`, `merchant`, `teklovossen`, `dual_class`). |
 | [`ai/game_simulator.py`](ai/game_simulator.py) | Simulador determinístico de regras de FaB para expansão sintética nas folhas da árvore de busca. |
 | [`ai/experience_collector.py`](ai/experience_collector.py) | Replay Buffer circular em memória com amostragem priorizada por importância (PER), dense reward shaping e serialização compacta em `.npz`. |
 | [`ai/ismcts_logger.py`](ai/ismcts_logger.py) | Logger estruturado thread-safe que persiste diagnósticos de decisão ISMCTS (mundos amostrados, votos, confiança e $V_{root}$) em `logs/ismcts_decisions.jsonl`. |
@@ -202,9 +203,13 @@ python scripts/manage_state.py --clean-training
 python scripts/clean_training_state.py --no-backup
 
 # 3. Controle fino por flags:
-python scripts/clean_training_state.py --skip-sim2real   # Preserva histórico de divergências Sim2Real
-python scripts/clean_training_state.py --skip-metrics    # Preserva o contador de épocas e gráficos de loss
-python scripts/clean_training_state.py --skip-buffer     # Mantém o arquivo replay_buffer.npz
+python scripts/clean_training_state.py --skip-sim2real       # Preserva histórico de divergências Sim2Real
+python scripts/clean_training_state.py --skip-metrics        # Preserva o contador de épocas e gráficos de loss
+python scripts/clean_training_state.py --skip-buffer         # Mantém o arquivo replay_buffer.npz
+python scripts/clean_training_state.py --include-checkpoints # Limpa também data/checkpoints/*.pt e model_latest.pt
+python scripts/clean_training_state.py --include-logs        # Limpa também logs antigos e logs/exceptions/
+python scripts/clean_training_state.py --full-reset          # Reseta tudo (--include-checkpoints + --include-logs + --clean-games) com backup seguro
+python scripts/clean_training_state.py --clean-games --skip-buffer --skip-metrics --skip-sim2real --no-backup  # Remove só as partidas acumuladas em Talishar/Games/ (evita timeout no GetGameList.php)
 python scripts/clean_training_state.py --backup-path meu_backup.tar.gz
 ```
 > *Nota: O botão **"Limpar Replay Buffer"** na aba Treinamento do Streamlit Dashboard também executa esse reset atômico integrado.*
@@ -389,7 +394,7 @@ Para garantir que todos os módulos de IA, simulador, ISMCTS, podas táticas e e
 ```bash
 ./venv/bin/pytest
 ```
-*(Todos os 581 testes automatizados executam e passam em ~50 segundos, isolados nativamente via `pytest.ini` e `tests/conftest.py`).*
+*(Todos os 585 testes automatizados executam e passam em ~50 segundos, isolados nativamente via `pytest.ini` e `tests/conftest.py`).*
 
 ---
 
@@ -467,7 +472,7 @@ Você também pode executar o script manualmente a qualquer momento quando quise
 O Git Hook `pre-push` é executado automaticamente a cada `git push` para garantir que falhas nunca cheguem ao repositório remoto ou quebrem o GitHub Actions. Ele executa:
 1. **Sintaxe Completa Python** (`compileall`).
 2. **Dry-Run do ISMCTS** (`scripts/analyze_ismcts.py --dry-run`).
-3. **Execução da Suíte de Testes** (`pytest tests/`, 581 testes) [Incremental: pula se apenas documentação foi alterada].
+3. **Execução da Suíte de Testes** (`pytest tests/`, 585 testes) [Incremental: pula se apenas documentação foi alterada].
 4. **Verificação de Sincronização dos Templates** (`prepare_environment.py --export-templates` & diff).
 5. **Build de Produção do Frontend Vite** (`npx vite build`) [Incremental: pula se não houve alterações no frontend].
 
@@ -525,7 +530,7 @@ Para evitar travamento de processos e estouro de buffer causados por buscas recu
 │   ├── policy/               # Poda tática, avaliação de cartas e motor de decisão unificado
 │   ├── mcts/                 # MCTS e ISMCTS paralelo multithread (ThreadPoolExecutor)
 │   ├── training/             # Orquestrador de treino GPU FP16 e supervisor de processos
-│   ├── hero_strategies/      # 174 heróis oficiais, knapsack solver, turn planner e classes
+│   ├── hero_strategies/      # 187 heróis oficiais, knapsack solver, turn planner, classes e dual_class
 │   │   ├── base.py           # Classe base HeroStrategy e interfaces polimórficas
 │   │   ├── knapsack_solver.py # Solver DP 0-1 knapsack de turno e custo de oportunidade
 │   │   ├── turn_planner.py   # Dataclass TurnPlan, planos de ataque/defesa e survival trigger
@@ -555,12 +560,14 @@ Para evitar travamento de processos e estouro de buffer causados por buscas recu
 │   ├── extract_cr_mechanics.py # Mapeamento de regras formais CR para cartas
 │   ├── generate_card_embeddings.py # Compilação da matriz de embeddings densos SVD
 │   ├── analyze_ismcts.py     # Analisador local ISMCTS (--dry-run sem servidor)
+│   ├── benchmark_sprt.py     # Gating estatístico pareado via SPRT (Wald, 1945)
+│   ├── run_test_health_suite.py # Validação periódica em 9 estágios com heartbeats e zero vazamentos
 │   ├── prepare_environment.sh # Script shell de setup automático
 │   ├── prepare_environment.py # Sincronização de templates, permissões e cartas
 │   ├── manage_state.py       # Gestão de checkpoints compactos, releases e reset com backup
-│   ├── clean_training_state.py # Limpeza atômica e reset de replay buffer, métricas e Sim2Real
+│   ├── clean_training_state.py # Limpeza atômica e reset (--full-reset com checkpoints e logs)
 │   └── sync_talishar_backend.py # Sincronização com containers Docker
-├── tests/                    # Suíte completa de 581 testes automatizados (pytest)
+├── tests/                    # Suíte completa de 600 testes automatizados (pytest)
 │   ├── test_all_hero_strategies.py # Cobertura de todas as estratégias de heróis
 │   ├── test_hero_hierarchical_strategies.py # Testes de planos de turno e decisões
 │   ├── test_equipment_defense_and_abilities.py # Testes de ativação e bloqueio
@@ -575,7 +582,7 @@ Para evitar travamento de processos e estouro de buffer causados por buscas recu
 ├── data/
 │   ├── equipment_metadata.json # Metadados semânticos de 624 equipamentos (custos, buffs, tokens)
 │   ├── ability_costs.json    # Custos dinâmicos de habilidades e armas extraídos do Talishar
-│   ├── fab_cards_db.json     # Banco oficial de 5.277 cartas do Talishar
+│   ├── fab_cards_db.json     # Banco oficial de 5.424 cartas do Talishar
 │   ├── fab_card_semantics.json # Base semântica e perfis funcionais de 5.144 cartas
 │   ├── card_embeddings.pt    # Matriz densa de embeddings semânticos SVD [5145, 48]
 │   ├── training_stats.json   # Histórico de partidas e Leaderboard ELO compilado
@@ -682,6 +689,7 @@ O repositório conta com pipeline de Integração Contínua automatizado em `.gi
 | **Vetorização da SumTree (PER), Atualizações Dinâmicas de TD-Error & Throughput de Treinamento (564 Testes - ADR-0017)** | Reconstrução vetorizada nível a nível em `SumTree.set_all` acelerando rebuild em 233.8x (de 203ms para 0.87ms), implementação de `update_priorities` com erro temporal $|V_{pred} - V_{target}|$ e annealing de $\beta$ em `ReplayBuffer.sample_batch(return_indices=True)`, passos de gradiente dinâmicos (`newly_ingested // batch_size`), consolidação de transferências GPU $\to$ CPU em `_train_step` e `predict_state`, e cache de templates pré-compilados de baralhos em `HeadlessSelfPlayLoop` aumentando o throughput de auto-jogo para 42.19 partidas/min (+62.6% total) (suíte dedicada em `tests/test_sprint2_training_throughput.py`, 564 testes unitários no pytest) |
 | **Headless Arena, Suíço Oficial & Self-Play League (569 Testes - ADR-0018)** | Sistema de validação competitiva em memória (`execution_mode="headless"`) com rede oponente (`opp_model`), pareamento suíço com desempates oficiais de Buchholz e Sonneborn-Berger, algoritmo anti-rematch, sistema de Byes (+3 pts), atualização de ELO em SQLite (`data/talishar_stats.db`), suporte a Self-Play League com amostragem probabilística de checkpoints históricos em `orchestrator.py` e aba integrada no Streamlit (`ui/tabs/tab_tournaments.py`) (569 testes unitários no pytest) |
 | **Sideboard Data-Driven & Incerteza Bayesiana / MC Dropout (574 Testes - ADR-0019)** | Resolução de sideboard com detecção semântica dinâmica de dano arcano via classes, keywords e texto do herói adversário, pontuação semântica de equipamentos por durabilidade (`battleworn`, `temper`) e conformidade com CR 2.8.2 e CR 3.0 para armas/escudos; e estimação de incerteza Bayesiana no Value Head via Monte Carlo Dropout em lote único (`predict_value_with_uncertainty`), modulando o orçamento MCTS adaptativo (1.5x a 2.0x) e blindando contra absorções levianas de dano no resolvedor de defesa (suíte em `tests/test_sprint4_sideboard_and_mcdropout.py`, 574 testes unitários no pytest) |
+| **Sincronização Upstream Talishar, Arquitetura Pointer & Validação Periódica (600 Testes - ADR-0021)** | Sincronização upstream do Talishar (`e5e8ffad1`) e Talishar-FE (`babc0b2`), remoção de decks rotacionados por Living Legend no CC, arquitetura Pointer Action-In-Input conectada ao `GPUTrainingOrchestrator._train_step` (`schema_version=4` no `ReplayBuffer`), Single-Tree IS-MCTS, filtro CC (`list_cc_legal_decks`), gating por SPRT pareado, suíte de saúde periódica (`scripts/run_test_health_suite.py`) com isolamento hermético (`FAB_LOGS_DIR`/`FAB_CHECKPOINT_DIR`) e 600 testes unitários no pytest. |
 | **Auditoria Holística de Performance, Sincronização Multi-Tick Sim2Real & Isolamento (581 Testes - ADR-0020)** | MC Dropout com forward único no backbone Transformer (`fused.repeat`), propagação vetorizada de pais únicos em `SumTree.update_batch`, supervisão de alvos auxiliares KataGo (`board_eval` / `turn_dmg`) no `HeadlessSelfPlayLoop`, `ThreadBatchedEvaluator` com `return_aux` sob demanda e zero-copy NumPy, detecção de transições multi-tick e modais transitórios (`confounded=True`) no `Shadow Mode`, suporte bidirecional à chave `playerArse` em `GameSimulator`, isolamento hermético de SQLite/logs em `tests/conftest.py` e utilitários CLI `diagnose_sim2real.py` e `run_headless_tournament.py` (581 testes unitários no pytest) |
 
 ### 📋 Pendente (Próximas Sprints — Consulte [`docs/ROADMAP.md`](docs/ROADMAP.md))

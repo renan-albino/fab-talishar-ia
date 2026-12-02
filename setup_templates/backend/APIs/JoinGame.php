@@ -2,6 +2,7 @@
 
 include_once "../WriteLog.php";
 include_once "../Libraries/HTTPLibraries.php";
+include_once "../Libraries/CoreLibraries.php";
 include_once "../Libraries/SHMOPLibraries.php";
 include_once "../Libraries/BlockedUserLibraries.php";
 include_once "../APIKeys/APIKeys.php";
@@ -9,32 +10,28 @@ include_once '../includes/functions.inc.php';
 include_once '../includes/dbh.inc.php';
 include_once "../AccountFiles/AccountSessionAPI.php";
 include_once "../Libraries/FriendLibraries.php";
+include_once "../Libraries/FormatCodes.php";
 include_once "../includes/MatchupHelpers.php";
 include_once "../includes/MetafyHelper.php";
 include_once "../Assets/MetafyDictionary.php";
+include_once "../Assets/patreon-php-master/src/PatreonDictionary.php";
+include_once "../Libraries/CosmeticsLibrary.php";
+include_once "../Libraries/DeckbuilderAltArts.php";
 
 include_once "../Classes/Card.php";
 // we only need to include unreleased sets, these includes can be removed whenever a set releases
-include_once "../Classes/CardObjects/IARCards.php";
-include_once "../Classes/CardObjects/AMACards.php";
 include_once "../Classes/CardObjects/AMOCards.php";
+include_once "../Classes/CardObjects/HVYCards.php"; //needed for windups
 include_once "../Classes/CardObjects/MPWCards.php"; // for now just for the smash palace cards
 include_once "../Classes/CardObjects/MPACards.php";
+include_once "../Classes/CardObjects/OBKCards.php";
+include_once "../Classes/CardObjects/AMGCards.php";
+include_once "../Classes/CardObjects/MPBCards.php";
 // promos for special formats
 include_once "../Classes/CardObjects/LGSCards.php";
 
 
 // GetMetafyTiersFromDatabase is defined in includes/MetafyHelper.php (included above)
-
-if (!function_exists("DelimStringContains")) {
-  function DelimStringContains($str, $find, $partial=false)
-  {
-    foreach (explode(",", $str) as $item) {
-      if ($partial ? str_contains($item, $find) : $item == $find) return true;
-    }
-    return false;
-  }
-}
 
 if (!function_exists("SubtypeContains")) {
   function SubtypeContains($cardID, $subtype, $player = "")
@@ -52,88 +49,7 @@ if (!function_exists("TypeContains")) {
   }
 }
 
-if (!function_exists("FormatDisplayName")) {
-  function FormatDisplayName($format)
-  {
-    return match ($format) {
-      "cc" => "Classic Constructed",
-      "compcc" => "Competitive Classic Constructed",
-      "blitz" => "Blitz",
-      "compblitz" => "Competitive Blitz",
-      "futurecc" => "Future Classic Constructed",
-      "commoner" => "Commoner",
-      "sealed" => "Sealed",
-      "draft" => "Draft",
-      "llcc" => "Living Legend",
-      "llblitz" => "Living Legend Blitz",
-      "openformatblitz" => "Open Blitz",
-      "clash" => "Clash",
-      "futurell" => "Future Living Legend",
-      "openformatllblitz" => "Open Living Legend Blitz",
-      "compllcc" => "Competitive Living Legend",
-      "sage" => "Silver Age",
-      "compsage" => "Competitive Silver Age",
-      "futuresage" => "Future Silver Age",
-      "open" => "Open",
-      "gage" => "Golden Age",
-      "precon" => "Preconstructed Deck",
-      default => $format,
-    };
-  }
-}
-
-if (!function_exists("CheckHeroPreference")) {
-  function CheckHeroPreference($character, $gameDescription) {
-    $knownClasses = ['assassin', 'brute', 'guardian', 'illusionist', 'mechanologist',
-                     'necromancer', 'ninja', 'pirate', 'ranger', 'runeblade', 'warrior', 'wizard'];
-
-    $preferMode = null;
-    $namesPart = null;
-
-    if (str_starts_with($gameDescription, 'Looking to play against ')) {
-      $after = trim(substr($gameDescription, strlen('Looking to play against ')));
-      if ($after !== 'a specific hero' && $after !== 'a specific class') {
-        $preferMode = 'include';
-        $namesPart = $after;
-      }
-    } elseif (str_starts_with($gameDescription, 'No interest in playing against ')) {
-      $after = trim(substr($gameDescription, strlen('No interest in playing against ')));
-      if ($after !== 'specific hero') {
-        $preferMode = 'exclude';
-        $namesPart = $after;
-      }
-    }
-
-    if (!$preferMode || !$namesPart) return null;
-
-    $rawTokens = explode(', ', $namesPart);
-    $tokens = array_map(function($t) { return strtolower(trim(str_replace(',', '', $t))); }, $rawTokens);
-    $candidates = $tokens;
-    $tokensCount = count($tokens) - 1;
-    for ($i = 0; $i < $tokensCount; $i++) {
-      $candidates[] = $tokens[$i] . ' ' . $tokens[$i + 1];
-    }
-
-    $isClassBased = !empty(array_intersect($tokens, $knownClasses));
-
-    if ($isClassBased) {
-      $heroClasses = explode(',', strtolower(CardClass($character)));
-      $matched = !empty(array_intersect($heroClasses, $candidates));
-    } else {
-      $normalizedHeroName = strtolower(str_replace(',', '', CardName($character)));
-      $matched = in_array($normalizedHeroName, $candidates);
-    }
-
-    if ($preferMode === 'include' && !$matched) {
-      return "⚠️ This lobby is looking to play against specific heroes. Your hero does not match the lobby's preferences.";
-    }
-    if ($preferMode === 'exclude' && $matched) {
-      return "⚠️ This lobby has specified they are not interested in playing against your hero.";
-    }
-
-    return null;
-  }
-}
+include_once __DIR__ . "/../Libraries/HeroPreference.php";
 
 SetHeaders();
 
@@ -212,6 +128,7 @@ $preconDecklinks = [
   "https://fabrary.net/decks/01KNHHE1MY39BC4PXYXMTJVT1M", //hala
   "https://fabrary.net/decks/01KREWW7RJS0GZ2PCCD4BM47QY", //zyggy
   "https://fabrary.net/decks/01KP7ZJNFZZD8YNGP438FT8SFG", //olympia
+  "https://fabrary.net/decks/01KXQF1YZHCHP2KAMDBS5WC5Q9", //malice
 ];
 
 if ($favoriteDeckLink != "0" && $decklink == "") $decklink = $favoriteDeckLink;
@@ -615,6 +532,16 @@ if (isset($_SESSION["userid"])) LogIPHistory($_SESSION["userid"]);
    $filename = "../Games/" . $gameName . "/p" . $playerID . "Deck.txt";
    $origFilename = "../Games/" . $gameName . "/p" . $playerID . "DeckOrig.txt";
 
+   $arenaLocked = ($p1EquipmentSubmitted == "1" && $p2EquipmentSubmitted == "1");
+   $lockedCharString = "";
+   if ($arenaLocked && file_exists($filename)) {
+     $lockedHandler = @fopen($filename, "r");
+     if ($lockedHandler !== false) {
+       $lockedCharString = trim((string)fgets($lockedHandler));
+       fclose($lockedHandler);
+     }
+   }
+
    // Ensure any old deck files are removed before writing new ones
    if (file_exists($filename))
      unlink($filename);
@@ -639,6 +566,7 @@ if (isset($_SESSION["userid"])) LogIPHistory($_SESSION["userid"]);
      $charString .= " " . $arms;
    if ($legs != "")
      $charString .= " " . $legs;
+   if ($lockedCharString !== "") $charString = $lockedCharString;
    fwrite($deckFile, $charString . "\r\n");
    fwrite($deckFile, $deckCards . "\r\n");
    fwrite($deckFile, $headSideboard . "\r\n");
@@ -909,7 +837,7 @@ function isClashLegal($cardID, $character) {
     case "brutus_summa_rudis": case "proclamation_of_combat": case "magrar":
       return true;
     case "drone_of_brutality_red": case "drone_of_brutality_yellow": case "drone_of_brutality_blue": //banned cards
-    case "amulet_of_ice": case "ball_lightning_red": case "ball_lightning_yellow": case "ball_lightning_blue":
+    case "amulet_of_ice_blue": case "ball_lightning_red": case "ball_lightning_yellow": case "ball_lightning_blue":
     case "belittle_red": case "belittle_yellow": case "belittle_blue":
     case "stubby_hammerers": case "duskblade": case "zephyr_needle":
       return false;
@@ -924,7 +852,7 @@ function isClashLegal($cardID, $character) {
     default: break;
   }
   if(HasSpecialization($cardID)) return true;
-  if(Rarity($cardID) == "C" || Rarity($cardID) == "T" || Rarity($cardID) == "R") return true;
+  if(Rarity($cardID) == "C" || Rarity($cardID) == "T" || Rarity($cardID) == "B" || Rarity($cardID) == "R") return true;
   if(($character == "emperor_dracai_of_aesir" || $character == "") && $cardID == "command_and_conquer_red") return true; //C&C is legal for Emperor in Clash
   if(($character == "prism_advent_of_thrones" || $character == "") && $set == "DTD" && $number >= 5 && $number <= 12) return true; //Figments are legal for Prism in Clash
   return false;
@@ -958,6 +886,8 @@ function IsCardBanned($cardID, $format, $character)
         case "runechant_of_wrath_yellow":
         case "runechant_of_lust_yellow":
         case "runechant_of_sloth_yellow":
+        case "the_hand_that_pulls_the_strings":
+        case "minerva_themis":
           return false;
         default:
           break;
@@ -994,9 +924,9 @@ function isSpecialUsePromo($cardID) {
     $promoSet = array_flip([
       "taipanis_dracai_of_judgement", "proclamation_of_requisition", "gavel_of_natural_order",
       "theryon_magister_of_justice", "proclamation_of_abundance", "proclamation_of_production",
-      "brutus_summa_rudis", "proclamation_of_combat", "magrar", "ruu'di_gem_keeper",
+      "brutus_summa_rudis", "proclamation_of_combat", "magrar", "ruudi_gem_keeper",
       "go_bananas_yellow", "taylor", "yorick_weaver_of_tales", "tales_of_adventure_blue",
-      "good_deeds_don't_go_unnoticed_yellow", "pink_visor", "diamond_hands",
+      "good_deeds_dont_go_unnoticed_yellow", "pink_visor", "diamond_hands",
       "hummingbird_call_of_adventure", "shitty_xmas_present_yellow", "squizzy_&_floof",
       "fabric_of_spring_yellow", "venomback_fabric_yellow", "silversheen_needle", "bank_breaker"
     ]);
@@ -1006,7 +936,7 @@ function isSpecialUsePromo($cardID) {
       "runechant_of_pride_yellow", "runechant_of_wrath_yellow", "runechant_of_lust_yellow",
       "runechant_of_sloth_yellow", "runic_reaving_red"
     ]);
-    $unreleasedSetNames = array_flip(["AMA", "SPW", "SAT", "SBW", "MPA", "AMO", ""]);
+    $unreleasedSetNames = array_flip(["SPW", "MPA", "AMO", "OBK", "AMG", ""]);
   }
   if (isset($releaseSet[$cardID])) return false;
   return isset($promoSet[$cardID]) || isset($unreleasedSetNames[CardSet($cardID)]);
@@ -1015,9 +945,12 @@ function isSpecialUsePromo($cardID) {
 function isUnimplemented($cardID) {
   // by default cards from new sets are unimplemented
   switch (CardSet($cardID)) {
-    case "IAR":
-    case "AMA":
     case "SPW":
+    case "MPA":
+    case "AMO":
+    case "OBK":
+    case "AMG":
+    case "FAB":
     case "": // cards that don't have a set id yet
       $card = GetClass($cardID, 0);
       return $card == "-";
@@ -1044,26 +977,27 @@ function isBannedInFormat($cardID, $format) {
       "blitz" => [], // no cards banned in singleton blitz
       "cc" => array_flip(array_merge([
           "tome_of_fyendal_yellow", "drone_of_brutality_red", "drone_of_brutality_yellow", "drone_of_brutality_blue", "tome_of_aetherwind_red", "art_of_war_yellow", "plunder_run_red", "plunder_run_yellow", "plunder_run_blue",
-          "bloodsheath_skeleta", "cash_in_yellow", "prism_sculptor_of_arc_light", "luminaris", "tome_of_divinity_yellow", "galaxxi_black", "stubby_hammerers", "belittle_red",
-          "belittle_yellow", "belittle_blue", "awakening_blue", "ball_lightning_red", "ball_lightning_yellow", "ball_lightning_blue", "duskblade", "crown_of_seeds", "lexi_livewire",
-          "voltaire_strike_twice", "briar_warden_of_thorns", "rosetta_thorn", "oldhim_grandfather_of_eternity", "winter's_wail", "dromai_ash_artist", "storm_of_sandikai", "tome_of_firebrand_red",
-          "iyslander_stormbind", "kraken's_aethervein", "berserk_yellow", "bonds_of_ancestry_yellow", "bonds_of_ancestry_blue", "orihon_of_mystic_tenets_blue", "high_octane_red", "count_your_blessings_blue",
-          "viserai_rune_blood", "nebula_blade", "enigma_ledger_of_ancestry", "cosmo_scroll_of_ancestral_tapestry", "zen_tamer_of_purpose", "tiger_taming_khakkara", "aurora_shooting_star", "star_fall",
-          "count_your_blessings_red", "count_your_blessings_yellow", "nuu_alluring_desire", "beckoning_mistblade", "dash_inventor_extraordinaire", "teklo_plasma_pistol",
-          "azalea_ace_in_the_hole", "death_dealer", "bonds_of_agony_blue", "golden_tipple_red", "golden_tipple_yellow",
+          "bloodsheath_skeleta", "cash_in_yellow", "luminaris", "tome_of_divinity_yellow", "galaxxi_black", "stubby_hammerers", "belittle_red",
+          "belittle_yellow", "belittle_blue", "awakening_blue", "ball_lightning_red", "ball_lightning_yellow", "ball_lightning_blue", "duskblade", "crown_of_seeds",
+          "voltaire_strike_twice", "rosetta_thorn", "winters_wail", "storm_of_sandikai", "tome_of_firebrand_red",
+          "krakens_aethervein", "berserk_yellow", "bonds_of_ancestry_yellow", "bonds_of_ancestry_blue", "orihon_of_mystic_tenets_blue", "high_octane_red", "count_your_blessings_blue",
+          "nebula_blade", "cosmo_scroll_of_ancestral_tapestry", "tiger_taming_khakkara", "star_fall",
+          "count_your_blessings_red", "count_your_blessings_yellow", "beckoning_mistblade", "teklo_plasma_pistol",
+          "death_dealer", "bonds_of_agony_blue", "golden_tipple_red", "golden_tipple_yellow",
           "plume_of_evergrowth", "orb_weaver_spinneret_yellow", "orb_weaver_spinneret_blue",
           "chart_the_high_seas_blue", "wrath_of_retribution_red", "entwine_lightning_red", "entwine_lightning_yellow", "entwine_lightning_blue",
           "crucible_of_aetherweave", "rotwood_reaper", "mandible_claw", "staff_of_verdant_shoots",
           "electromagnetic_somersault_red", "electromagnetic_somersault_yellow",
           "channel_lightning_valley_yellow", "phantom_tidemaw_blue", "reaping_blade",
-          "volzar_the_lightning_rod", "luminaris_celestial_fury", "luminaris_angels_glow", "remembrance_yellow", "millers_grindstone"
-      ], $livingLegends)),
+          "volzar_the_lightning_rod", "luminaris_celestial_fury", "luminaris_angels_glow", "remembrance_yellow", "millers_grindstone", "zephyr_needle",
+          "symbiosis_shot", "cintari_saber", "cintari_saber_r"
+      ], $livingLegends)), // $livingLegends contains the heroes that have LL
       "commoner" => array_flip([
           "amulet_of_ice_blue", "belittle_red", "belittle_yellow", "belittle_blue", "aether_ironweave", "rosetta_thorn",
-          "waning_moon", "zephyr_needle", "reality_refractor"
+          "waning_moon", "zephyr_needle", "reality_refractor", "stubby_hammerers"
       ]),
       "llcc" => array_flip([
-          "kraken's_aethervein", "crown_of_seeds", "carrion_husk", "zephyr_needle", "rosetta_thorn"
+          "krakens_aethervein", "crown_of_seeds", "carrion_husk", "zephyr_needle", "rosetta_thorn"
       ]),
       "sage" => array_flip(array_merge([
         "fiddlers_green_red", "fiddlers_green_yellow", "fiddlers_green_blue",
@@ -1073,7 +1007,7 @@ function isBannedInFormat($cardID, $format) {
         "ball_lightning_red", "ball_lightning_yellow", "ball_lightning_blue",
         "belittle_red", "belittle_yellow", "belittle_blue",
         "bonds_of_ancestry_red", "bonds_of_ancestry_yellow", "bonds_of_ancestry_blue",
-        "count_your_blessings_red", "count_your_blessings_yellow", "count_your_blessing_blue",
+        "count_your_blessings_red", "count_your_blessings_yellow", "count_your_blessings_blue",
         "deadwood_dirge_red", "deadwood_dirge_yellow", "deadwood_dirge_blue",
         "drone_of_brutality_red", "drone_of_brutality_blue", "drone_of_brutality_yellow",
         "electromagnetic_somersault_red", "electromagnetic_somersault_yellow", "electromagnetic_somersault_blue",
@@ -1085,16 +1019,21 @@ function isBannedInFormat($cardID, $format) {
         "rosetta_thorn",
         "sigil_of_solace_red", "sigil_of_solace_yellow", "sigil_of_solace_blue",
         "sink_below_red", "sink_below_yellow", "sink_below_blue",
-        "snapdragon_scalers", "stubby_hammers", "vest_of_the_first_fist", "waning_moon", "zephyr_needle",
-        "bracers_of_belief", "beckoning_haunt", "deathly_delight_red", "deathly_delight_yellow", "deathly_delight_blue",
-        "ebon_fold", "flourish_yellow", "flourish_blue", "reaping_blade", "volzar_the_lightning_rod",
-        "vantom_wraith_red", "vantom_wraith_yellow", "vantom_wraith_blue",
-        "sirens_of_safe_harbor_red", "sirens_of_safe_harbor_yellow", "sirens_of_safe_harbor_blue"
+        "snapdragon_scalers", "stubby_hammerers", "vest_of_the_first_fist", "waning_moon", "zephyr_needle",
+        "bracers_of_belief", "ebon_fold", "reaping_blade", "volzar_the_lightning_rod",
+        "absorb_in_aether_red", "absorb_in_aether_yellow", "absorb_in_aether_blue",
+        "beaten_trackers",
+        "emeritus_scolding_red", "emeritus_scolding_yellow", "emeritus_scolding_blue",
+        "harmonized_kodachi",
+        "lightning_press_red", "lightning_press_yellow", "lightning_press_blue",
+        "pulping_red", "pulping_yellow", "pulping_blue",
+        "sigil_of_suffering_red", "sigil_of_suffering_yellow", "sigil_of_suffering_blue",
+        "snapback_red", "snapback_yellow", "snapback_blue"
       ], $benched)),
-      "gage" => array_flip(["bravo_star_of_the_show", "bloodsheath_skeleta", "heavy_industry_power_plant", "kraken_aethervein", "stubby_hammerers",
+      "gage" => array_flip(["bravo_star_of_the_show", "bloodsheath_skeleta", "heavy_industry_power_plant", "krakens_aethervein", "stubby_hammerers",
         "count_your_blessings_red", "count_your_blessings_yellow", "count_your_blessings_blue", "chane_bound_by_shadow",
         "drone_of_brutality_red", "drone_of_brutality_yellow", "drone_of_brutality_blue", "zephyr_needle",
-        "open_the_floodgates_red", "open_the_floodgates_yellow", "open_the_floodgates_blue",
+        "open_the_flood_gates_red", "open_the_flood_gates_yellow", "open_the_flood_gates_blue",
         "tome_of_firebrand_red", "art_of_war_yellow", "berserk_yellow", "cash_in_yellow", "remembrance_yellow",
         "tome_of_divinity_yellow", "tome_of_fyendal_yellow", "awakening_blue", "orihon_of_mystic_tenets_blue",
         "channel_lightning_valley_yellow",

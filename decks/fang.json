@@ -1,0 +1,159 @@
+{
+  "name": "Fang",
+  "format": "cc",
+  "cards": [
+    {
+      "identifier": "fang_dracai_of_blades",
+      "total": 1
+    },
+    {
+      "identifier": "braveforge_bracers",
+      "total": 1
+    },
+    {
+      "identifier": "dynastic_diadem",
+      "total": 1
+    },
+    {
+      "identifier": "grains_of_bloodspill",
+      "total": 1
+    },
+    {
+      "identifier": "kabuto_of_imperial_authority",
+      "total": 1
+    },
+    {
+      "identifier": "nullrune_gloves",
+      "total": 1
+    },
+    {
+      "identifier": "obsidian_fire_vein",
+      "total": 2
+    },
+    {
+      "identifier": "stonewall_gauntlet",
+      "total": 1
+    },
+    {
+      "identifier": "valiant_dynamo",
+      "total": 1
+    },
+    {
+      "identifier": "affirm_loyalty_red",
+      "total": 3
+    },
+    {
+      "identifier": "blade_flurry_red",
+      "total": 2
+    },
+    {
+      "identifier": "blistering_blade_red",
+      "total": 3
+    },
+    {
+      "identifier": "cut_from_the_same_cloth_red",
+      "total": 2
+    },
+    {
+      "identifier": "den_of_the_spider_red",
+      "total": 1
+    },
+    {
+      "identifier": "draco_fire_red",
+      "total": 3
+    },
+    {
+      "identifier": "fire_and_brimstone_red",
+      "total": 1
+    },
+    {
+      "identifier": "for_the_dracai_red",
+      "total": 3
+    },
+    {
+      "identifier": "fresh_from_the_forge_red",
+      "total": 3
+    },
+    {
+      "identifier": "hunts_end_red",
+      "total": 3
+    },
+    {
+      "identifier": "long_whisker_loyalty_red",
+      "total": 3
+    },
+    {
+      "identifier": "oath_of_loyalty_red",
+      "total": 2
+    },
+    {
+      "identifier": "pledge_fealty_red",
+      "total": 3
+    },
+    {
+      "identifier": "savor_bloodshed_red",
+      "total": 3
+    },
+    {
+      "identifier": "scar_tissue_red",
+      "total": 3
+    },
+    {
+      "identifier": "searing_gaze_red",
+      "total": 3
+    },
+    {
+      "identifier": "shelter_from_the_storm_red",
+      "total": 2
+    },
+    {
+      "identifier": "sigil_of_solace_red",
+      "total": 3
+    },
+    {
+      "identifier": "sink_below_red",
+      "total": 3
+    },
+    {
+      "identifier": "smoke_out_red",
+      "total": 1
+    },
+    {
+      "identifier": "smoldering_steel_red",
+      "total": 3
+    },
+    {
+      "identifier": "blunten_yellow",
+      "total": 3
+    },
+    {
+      "identifier": "perforate_yellow",
+      "total": 3
+    },
+    {
+      "identifier": "glint_the_quicksilver_blue",
+      "total": 3
+    },
+    {
+      "identifier": "lessons_learned_blue",
+      "total": 2
+    },
+    {
+      "identifier": "overcrowded_blue",
+      "total": 3
+    },
+    {
+      "identifier": "provoke_blue",
+      "total": 1
+    },
+    {
+      "identifier": "relentless_pursuit_blue",
+      "total": 3
+    }
+  ],
+  "hero": "fang_dracai_of_blades",
+  "hero_name": "Fang, Dracai of Blades",
+  "class": "WARRIOR",
+  "talents": [],
+  "is_young": false
+}

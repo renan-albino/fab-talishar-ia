@@ -79,6 +79,7 @@ FACADE_MODULES = [
     ("ai.game_simulator", "GameSimulator"),
     ("ai.shadow_mode", "predict"),
     ("ai.common", None),
+    ("ai.env", "build_decision"),
     ("ui.helpers", "get_cached_saved_decks"),
 ]
 
@@ -89,6 +90,7 @@ ESSENTIAL_TEST_FILES = [
     "tests/test_game_simulator.py",
     "tests/test_bot_modules.py",
     "tests/test_choice_handler_and_modals.py",
+    "tests/test_consolidated_option_c.py",
 ]
 
 
@@ -187,7 +189,8 @@ def step_pytest_suite(test_files: List[str], verbose: bool = False) -> Tuple[boo
             cwd=ROOT_DIR,
             capture_output=True,
             text=True,
-            timeout=15
+            timeout=60,
+            env={**os.environ, "TALISHAR_SKIP_GPU_PROBE": "1"},
         )
         elapsed_s = time.perf_counter() - t0
         output = (proc.stdout or "") + (proc.stderr or "")

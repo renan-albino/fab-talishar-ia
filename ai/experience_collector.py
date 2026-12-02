@@ -194,6 +194,19 @@ class ReplayBuffer:
         self.aux_delta_hp = np.zeros((max_capacity, 1), dtype=np.float32)
         self.aux_turn_dmg = np.zeros((max_capacity, 1), dtype=np.float32)
         self.hero_ids = np.zeros(max_capacity, dtype=np.int32)
+
+        # Arrays compactos opcionais para Pointer / Decision (Observation + Action-In-Input)
+        self.has_pointer_data = np.zeros(max_capacity, dtype=np.uint8)
+        self.token_card_ids = np.zeros((max_capacity, 32), dtype=np.int16)
+        self.token_zones = np.zeros((max_capacity, 32), dtype=np.int8)
+        self.token_owners = np.zeros((max_capacity, 32), dtype=np.int8)
+        self.token_scalars = np.zeros((max_capacity, 32, 4), dtype=np.float16)
+        self.act_kinds = np.zeros((max_capacity, 32), dtype=np.int8)
+        self.act_token_idxs = np.full((max_capacity, 32), -1, dtype=np.int16)
+        self.act_features = np.zeros((max_capacity, 32, 8), dtype=np.float16)
+        self.act_counts = np.zeros(max_capacity, dtype=np.int8)
+        self.teacher_policies = np.zeros((max_capacity, 32), dtype=np.float16)
+
         self.current_size = 0
         self.pointer = 0
 
@@ -217,8 +230,64 @@ class ReplayBuffer:
         self.aux_delta_hp[idx] = float(aux_delta_hp)
         self.aux_turn_dmg[idx] = float(aux_turn_dmg)
         self.hero_ids[idx] = int(hero_id)
+        self.has_pointer_data[idx] = 0
+        self.act_counts[idx] = 32
+        self.teacher_policies[idx] = np.asarray(policy, dtype=np.float16)[:32]
         self.pointer = (self.pointer + 1) % self.max_capacity
         self.current_size = min(self.current_size + 1, self.max_capacity)
+
+    def add_decision(
+        self,
+        decision: Any,
+        policy_k: np.ndarray,
+        value: float,
+        weight: float = 1.0,
+        aux_delta_hp: float = 0.0,
+        aux_turn_dmg: float = 0.0,
+        hero_id: int = 0,
+    ):
+        """
+        Insere um objeto Decision de ai.env.decision no buffer, gravando simultaneamente
+        o formato legado (flat_state_vec, padded_policy_32) e os tensores do Pointer Network.
+        """
+        idx = self.pointer
+        obs = decision.obs
+        p_arr = np.asarray(policy_k, dtype=np.float32).flatten()
+        padded_policy = np.zeros(32, dtype=np.float32)
+        n_p = min(len(p_arr), 32)
+        if n_p > 0:
+            padded_policy[:n_p] = p_arr[:n_p]
+            p_sum = float(padded_policy.sum())
+            if p_sum > 1e-6:
+                padded_policy /= p_sum
+
+        self.add(
+            state=obs.flat_state_vec,
+            policy=padded_policy,
+            value=value,
+            weight=weight,
+            aux_delta_hp=aux_delta_hp,
+            aux_turn_dmg=aux_turn_dmg,
+            hero_id=hero_id,
+        )
+
+        kinds, token_idxs, feats, k = decision.pack_action_tensors(max_k=32)
+        t_dist = decision.teacher_policy_distribution()
+        padded_teacher = np.zeros(32, dtype=np.float16)
+        n_t = min(len(t_dist), 32)
+        if n_t > 0:
+            padded_teacher[:n_t] = t_dist[:n_t].astype(np.float16)
+
+        self.has_pointer_data[idx] = 1
+        self.token_card_ids[idx] = np.asarray(obs.token_card_ids, dtype=np.int16)[:32]
+        self.token_zones[idx] = np.asarray(obs.token_zones, dtype=np.int8)[:32]
+        self.token_owners[idx] = np.asarray(obs.token_owners, dtype=np.int8)[:32]
+        self.token_scalars[idx] = np.asarray(obs.token_scalars, dtype=np.float16)[:32, :4]
+        self.act_kinds[idx] = kinds
+        self.act_token_idxs[idx] = token_idxs
+        self.act_features[idx] = feats.astype(np.float16)
+        self.act_counts[idx] = int(k)
+        self.teacher_policies[idx] = padded_teacher
 
     def add_trajectory(
         self,
@@ -261,7 +330,27 @@ class ReplayBuffer:
             )
 
             w = weights[i] if weights and i < len(weights) else 1.0
-            self.add(state, policy, reward, weight=w, aux_delta_hp=aux_delta, aux_turn_dmg=aux_dmg, hero_id=step_hero)
+            dec = getattr(step, "decision", None)
+            if dec is None and hasattr(state, "obs") and hasattr(state, "legal_actions"):
+                dec = state
+            if dec is not None:
+                pk = getattr(step, "policy_k", None)
+                n_legal = len(dec.legal_actions)
+                if pk is not None and len(pk) == n_legal:
+                    pol_k = pk
+                elif dec is state:
+                    pol_k = policy
+                elif pk is not None and len(pk) > n_legal and n_legal > 0:
+                    pol_k = pk[:n_legal]
+                elif hasattr(policy, "__len__") and len(policy) == n_legal:
+                    pol_k = policy
+                elif n_legal > 0:
+                    pol_k = np.full(n_legal, 1.0 / n_legal, dtype=np.float32)
+                else:
+                    pol_k = policy
+                self.add_decision(dec, pol_k, reward, weight=w, aux_delta_hp=aux_delta, aux_turn_dmg=aux_dmg, hero_id=step_hero)
+            else:
+                self.add(state, policy, reward, weight=w, aux_delta_hp=aux_delta, aux_turn_dmg=aux_dmg, hero_id=step_hero)
 
     def update_priorities(
         self,
@@ -413,16 +502,25 @@ class ReplayBuffer:
             return (*items, indices) if return_indices else items
 
         if return_aux:
-            b_aux_delta = torch.from_numpy(self.aux_delta_hp[indices]).float()
-            b_aux_dmg = torch.from_numpy(self.aux_turn_dmg[indices]).float()
+            aux_dict = {
+                "delta_hp": torch.from_numpy(self.aux_delta_hp[indices]).float(),
+                "turn_dmg": torch.from_numpy(self.aux_turn_dmg[indices]).float(),
+                "teacher_policy": torch.from_numpy(self.teacher_policies[indices].astype(np.float32, copy=False)).float(),
+                "act_counts": torch.from_numpy(self.act_counts[indices].astype(np.int64, copy=False)).long(),
+                "has_pointer_data": torch.from_numpy(self.has_pointer_data[indices].astype(np.bool_, copy=False)).bool(),
+                "token_card_ids": torch.from_numpy(self.token_card_ids[indices].astype(np.int64, copy=False)).long(),
+                "token_zones": torch.from_numpy(self.token_zones[indices].astype(np.int64, copy=False)).long(),
+                "token_owners": torch.from_numpy(self.token_owners[indices].astype(np.int64, copy=False)).long(),
+                "token_scalars": torch.from_numpy(self.token_scalars[indices].astype(np.float32, copy=False)).float(),
+                "act_kinds": torch.from_numpy(self.act_kinds[indices].astype(np.int64, copy=False)).long(),
+                "act_token_idxs": torch.from_numpy(self.act_token_idxs[indices].astype(np.int64, copy=False)).long(),
+                "act_features": torch.from_numpy(self.act_features[indices].astype(np.float32, copy=False)).float(),
+            }
             if device:
-                if is_cuda:
-                    b_aux_delta = b_aux_delta.pin_memory().to(dev, non_blocking=True)
-                    b_aux_dmg = b_aux_dmg.pin_memory().to(dev, non_blocking=True)
-                else:
-                    b_aux_delta = b_aux_delta.to(dev)
-                    b_aux_dmg = b_aux_dmg.to(dev)
-            aux_dict = {"delta_hp": b_aux_delta, "turn_dmg": b_aux_dmg}
+                aux_dict = {
+                    k: (t.pin_memory().to(dev, non_blocking=True) if is_cuda else t.to(dev))
+                    for k, t in aux_dict.items()
+                }
 
             if return_is_weights:
                 return _with_indices(b_states, b_policies, b_values, b_is, aux_dict)
@@ -436,23 +534,36 @@ class ReplayBuffer:
     def __len__(self) -> int:
         return self.current_size
 
-    def save(self, filepath: str = "data/replay_buffer.npz"):
+    def save(self, filepath: Optional[str] = None):
+        if not filepath:
+            filepath = os.environ.get("FAB_REPLAY_BUFFER_PATH") or "data/replay_buffer.npz"
         with file_lock(filepath):
             os.makedirs(os.path.dirname(filepath) if os.path.dirname(filepath) else ".", exist_ok=True)
             tmp_path = f"{filepath}.{os.getpid()}_{time.time_ns()}.tmp.npz"
             try:
+                n = self.current_size
                 tree_start = self.sum_tree.capacity - 1
-                current_weights = self.sum_tree.tree[tree_start : tree_start + self.current_size]
+                current_weights = self.sum_tree.tree[tree_start : tree_start + n]
                 np.savez_compressed(
                     tmp_path,
-                    states=self.states[:self.current_size],
-                    policies=self.policies[:self.current_size],
-                    values=self.values[:self.current_size],
+                    states=self.states[:n],
+                    policies=self.policies[:n],
+                    values=self.values[:n],
                     weights=current_weights,
-                    aux_delta_hp=self.aux_delta_hp[:self.current_size],
-                    aux_turn_dmg=self.aux_turn_dmg[:self.current_size],
-                    hero_ids=self.hero_ids[:self.current_size],
-                    schema_version=np.int32(3),
+                    aux_delta_hp=self.aux_delta_hp[:n],
+                    aux_turn_dmg=self.aux_turn_dmg[:n],
+                    hero_ids=self.hero_ids[:n],
+                    has_pointer_data=self.has_pointer_data[:n],
+                    token_card_ids=self.token_card_ids[:n],
+                    token_zones=self.token_zones[:n],
+                    token_owners=self.token_owners[:n],
+                    token_scalars=self.token_scalars[:n],
+                    act_kinds=self.act_kinds[:n],
+                    act_token_idxs=self.act_token_idxs[:n],
+                    act_features=self.act_features[:n],
+                    act_counts=self.act_counts[:n],
+                    teacher_policies=self.teacher_policies[:n],
+                    schema_version=np.int32(4),
                 )
                 os.replace(tmp_path, filepath)
             except Exception:
@@ -474,6 +585,16 @@ class ReplayBuffer:
         new_aux_delta = np.zeros((new_capacity, 1), dtype=np.float32)
         new_aux_dmg = np.zeros((new_capacity, 1), dtype=np.float32)
         new_hero_ids = np.zeros(new_capacity, dtype=np.int32)
+        new_has_ptr = np.zeros(new_capacity, dtype=np.uint8)
+        new_t_ids = np.zeros((new_capacity, 32), dtype=np.int16)
+        new_t_zones = np.zeros((new_capacity, 32), dtype=np.int8)
+        new_t_owners = np.zeros((new_capacity, 32), dtype=np.int8)
+        new_t_scalars = np.zeros((new_capacity, 32, 4), dtype=np.float16)
+        new_a_kinds = np.zeros((new_capacity, 32), dtype=np.int8)
+        new_a_tidxs = np.full((new_capacity, 32), -1, dtype=np.int16)
+        new_a_feats = np.zeros((new_capacity, 32, 8), dtype=np.float16)
+        new_a_counts = np.zeros(new_capacity, dtype=np.int8)
+        new_teacher = np.zeros((new_capacity, 32), dtype=np.float16)
 
         copy_n = min(self.current_size, new_capacity)
         if copy_n > 0:
@@ -483,6 +604,16 @@ class ReplayBuffer:
             new_aux_delta[:copy_n] = self.aux_delta_hp[:copy_n]
             new_aux_dmg[:copy_n] = self.aux_turn_dmg[:copy_n]
             new_hero_ids[:copy_n] = self.hero_ids[:copy_n]
+            new_has_ptr[:copy_n] = self.has_pointer_data[:copy_n]
+            new_t_ids[:copy_n] = self.token_card_ids[:copy_n]
+            new_t_zones[:copy_n] = self.token_zones[:copy_n]
+            new_t_owners[:copy_n] = self.token_owners[:copy_n]
+            new_t_scalars[:copy_n] = self.token_scalars[:copy_n]
+            new_a_kinds[:copy_n] = self.act_kinds[:copy_n]
+            new_a_tidxs[:copy_n] = self.act_token_idxs[:copy_n]
+            new_a_feats[:copy_n] = self.act_features[:copy_n]
+            new_a_counts[:copy_n] = self.act_counts[:copy_n]
+            new_teacher[:copy_n] = self.teacher_policies[:copy_n]
             
             tree_start = self.sum_tree.capacity - 1
             new_sum_tree.set_all(self.sum_tree.tree[tree_start : tree_start + copy_n])
@@ -494,11 +625,23 @@ class ReplayBuffer:
         self.aux_delta_hp = new_aux_delta
         self.aux_turn_dmg = new_aux_dmg
         self.hero_ids = new_hero_ids
+        self.has_pointer_data = new_has_ptr
+        self.token_card_ids = new_t_ids
+        self.token_zones = new_t_zones
+        self.token_owners = new_t_owners
+        self.token_scalars = new_t_scalars
+        self.act_kinds = new_a_kinds
+        self.act_token_idxs = new_a_tidxs
+        self.act_features = new_a_feats
+        self.act_counts = new_a_counts
+        self.teacher_policies = new_teacher
         self.max_capacity = new_capacity
         self.current_size = copy_n
         self.pointer = copy_n % new_capacity
 
-    def load(self, filepath: str = "data/replay_buffer.npz") -> bool:
+    def load(self, filepath: Optional[str] = None) -> bool:
+        if not filepath:
+            filepath = os.environ.get("FAB_REPLAY_BUFFER_PATH") or "data/replay_buffer.npz"
         if not os.path.exists(filepath):
             return False
         try:
@@ -546,6 +689,25 @@ class ReplayBuffer:
                 else:
                     self.hero_ids[:n] = 0
 
+                pointer_fields = (
+                    ("has_pointer_data", 0),
+                    ("token_card_ids", 0),
+                    ("token_zones", 0),
+                    ("token_owners", 0),
+                    ("token_scalars", 0.0),
+                    ("act_kinds", 0),
+                    ("act_token_idxs", -1),
+                    ("act_features", 0.0),
+                    ("act_counts", 0),
+                    ("teacher_policies", 0.0),
+                )
+                for attr_name, fill_val in pointer_fields:
+                    arr = getattr(self, attr_name)
+                    if attr_name in data.files and len(data[attr_name]) >= n:
+                        arr[:n] = data[attr_name][:n]
+                    else:
+                        arr[:n] = fill_val
+
                 self.current_size = n
                 self.pointer = n % self.max_capacity
             return True
@@ -556,6 +718,7 @@ class ReplayBuffer:
             self.states.fill(0)
             self.policies.fill(0)
             self.values.fill(0)
+            self.has_pointer_data.fill(0)
             self.sum_tree = SumTree(self.max_capacity)
             return False
 
@@ -591,7 +754,8 @@ class ReplayBuffer:
                         weights = data["weights"]
                         aux_delta = data.get("aux_delta_hp", np.zeros(len(states)))
                         aux_dmg = data.get("aux_turn_dmg", np.zeros(len(states)))
-                        for s, p, r, w, ad, adm in zip(states, policies, rewards, weights, aux_delta, aux_dmg):
+                        ptr = {key: data[key] for key in _POINTER_KEYS} if "has_pointer_data" in data.files else None
+                        for j, (s, p, r, w, ad, adm) in enumerate(zip(states, policies, rewards, weights, aux_delta, aux_dmg)):
                             idx = self.pointer
                             self.states[idx] = s
                             self.policies[idx] = p
@@ -599,6 +763,11 @@ class ReplayBuffer:
                             self.aux_delta_hp[idx] = float(ad)
                             self.aux_turn_dmg[idx] = float(adm)
                             self.hero_ids[idx] = 0
+                            if ptr is not None:
+                                for key in _POINTER_KEYS:
+                                    getattr(self, key)[idx] = ptr[key][j]
+                            else:
+                                self.has_pointer_data[idx] = 0
                             batch_indices.append(idx)
                             batch_priorities.append(max(float(w), 0.01))
                             self.pointer = (self.pointer + 1) % self.max_capacity
@@ -646,6 +815,7 @@ def save_trajectory_file(
     parsed_weights = []
     parsed_aux_delta = []
     parsed_aux_dmg = []
+    ptr_rows = []
 
     for i, step in enumerate(trajectory):
         state = step[0]
@@ -657,6 +827,7 @@ def save_trajectory_file(
         reward, aux_delta, aux_dmg = compute_shaped_reward(r_term, board_eval, epoch_ratio=epoch_ratio)
 
         w = weights[i] if weights and i < len(weights) else 1.0
+        ptr_rows.append(_pack_pointer_row(getattr(step, "decision", None)))
 
         parsed_states.append(state)
         parsed_policies.append(policy)
@@ -678,7 +849,39 @@ def save_trajectory_file(
         weights=np.array(parsed_weights, dtype=np.float32),
         aux_delta_hp=np.array(parsed_aux_delta, dtype=np.float32),
         aux_turn_dmg=np.array(parsed_aux_dmg, dtype=np.float32),
+        **{key: np.stack([row[j] for row in ptr_rows]) for j, key in enumerate(_POINTER_KEYS)},
+        schema_version=np.int32(4),
     )
     os.replace(tmp_path, filepath)
     return filepath
+
+
+class Sim2RealStep(tuple):
+    """Tupla (state, policy, player_id, board_eval) que carrega Decision/policy_k para spooling Pointer."""
+    def __new__(cls, items, decision=None, policy_k=None):
+        obj = super().__new__(cls, items)
+        obj.decision = decision
+        obj.policy_k = policy_k
+        return obj
+
+
+_POINTER_KEYS = ("has_pointer_data", "token_card_ids", "token_zones", "token_owners", "token_scalars",
+                 "act_kinds", "act_token_idxs", "act_features", "act_counts", "teacher_policies")
+
+
+def _pack_pointer_row(dec: Any) -> tuple:
+    """Empacota os tensores Pointer de um Decision (ou zeros quando ausente) no layout do ReplayBuffer."""
+    if dec is None:
+        return (np.uint8(0), np.zeros(32, np.int16), np.zeros(32, np.int8), np.zeros(32, np.int8),
+                np.zeros((32, 4), np.float16), np.zeros(32, np.int8), np.full(32, -1, np.int16),
+                np.zeros((32, 8), np.float16), np.int8(0), np.zeros(32, np.float16))
+    obs = dec.obs
+    kinds, token_idxs, feats, k = dec.pack_action_tensors(max_k=32)
+    teacher = np.zeros(32, np.float16)
+    t_dist = np.asarray(dec.teacher_policy_distribution())[:32]
+    teacher[:len(t_dist)] = t_dist
+    return (np.uint8(1), np.asarray(obs.token_card_ids, np.int16)[:32], np.asarray(obs.token_zones, np.int8)[:32],
+            np.asarray(obs.token_owners, np.int8)[:32], np.asarray(obs.token_scalars, np.float16)[:32, :4],
+            np.asarray(kinds, np.int8), np.asarray(token_idxs, np.int16), np.asarray(feats, np.float16),
+            np.int8(k), teacher)
 

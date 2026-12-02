@@ -9,8 +9,8 @@ Ele serve como referência para os agentes de IA entenderem exatamente quais mud
 
 | Repositório | Repositório Remoto | Commit SHA Atual | Data do Commit | Status Local |
 | :--- | :--- | :--- | :--- | :--- |
-| **Talishar (Backend)** | `https://github.com/Talishar/Talishar.git` | `8de9ddfc3` (`8de9ddfc3cba0632fad793fd45cff05888336d96`) | 2026-10-07 | ✅ Sincronizado + Patches Aplicados |
-| **Talishar-FE (Frontend)** | `https://github.com/Talishar/Talishar-FE.git` | `ffc19dd90` (`ffc19dd905778d3678bbbd2a8a8c25653010525f`) | 2026-10-07 | ✅ Sincronizado + Patches Aplicados |
+| **Talishar (Backend)** | `https://github.com/Talishar/Talishar.git` | `e5e8ffad1` (`e5e8ffad17ca637179ddd59c57cb58ae5fe45ae3`) | 2026-11-18 | ✅ Sincronizado + Patches Aplicados |
+| **Talishar-FE (Frontend)** | `https://github.com/Talishar/Talishar-FE.git` | `babc0b297` (`babc0b297a094beed1c6e0bca5f291cd654003ac`) | 2026-11-18 | ✅ Sincronizado + Patches Aplicados |
 
 ---
 
@@ -24,6 +24,1005 @@ Quando o Talishar oficial atualizar:
 ---
 
 ## 🕒 Histórico de Sincronizações
+
+### 🔄 Sincronização em 2026-11-19 00:20:03
+
+#### Talishar Backend
+- **Transição de Versão**: `8de9ddfc3` (2026-10-07) ➔ `e5e8ffad1` (2026-11-18)
+- **Novos commits incorporados**: 598
+- **Ações automáticas executadas**: Código upstream atualizado via fast-forward, Templates customizados reaplicados, Banco fab_cards_db.json reindexado
+
+<details>
+<summary><b>Clique para ver a lista de commits incorporados</b></summary>
+
+* `e5e8ffad1` (2026-11-18 por **Paul Gibby**) — fix okana scar wraps and tarpit trap
+* `2d28d74c6` (2026-11-18 por **Paul Gibby**) — shake down can't name purple
+* `c95f8e1a7` (2026-11-18 por **Paul Gibby**) — refactor shake down to work with purple
+* `5908e2d8a` (2026-11-18 por **Paul Gibby**) — fix autumn's curse to check renames
+* `b95f46b4c` (2026-11-18 por **Paul Gibby**) — fix card effect hit effects always going away on hit
+* `f33c67aca` (2026-11-18 por **Paul Gibby**) — better tracking banish source on nuu's ability
+* `3d896d6d1` (2026-11-18 por **Paul Gibby**) — missing brackets
+* `a7803bd9a` (2026-11-18 por **Paul Gibby**) — fix nuu ability on non-action cards
+* `6412dda33` (2026-11-18 por **Paul Gibby**) — rework nuu ability to interact correctly with shimmering specter
+* `bdb7e6d13` (2026-11-18 por **Paul Gibby**) — fix typo
+* `bdcfc3d62` (2026-11-18 por **Paul Gibby**) — rework how tarpit trap works
+* `bffb7573a` (2026-11-18 por **Paul Gibby**) — fix steal reactions working on chelicera
+* `19b3db41d` (2026-11-17 por **Paul Gibby**) — fix die roll missed in last push
+* `8b5b4ee2a` (2026-11-17 por **Paul Gibby**) — refactor crazy brew
+* `11aafda71` (2026-11-17 por **Paul Gibby**) — fix professional rivalry on flicking self
+* `d313088d2` (2026-11-17 por **PvtVoid**) — Prevent people from redoing Scabskins in a turn. Rolling the die is deterministic for that turn
+* `cb39aced0` (2026-11-17 por **PvtVoid**) — Try to fix error bugs
+* `2fad7609f` (2026-11-17 por **PvtVoid**) — Merge branch 'main' of https://github.com/Talishar/Talishar
+* `ee870fd58` (2026-11-17 por **PvtVoid**) — Fix DrawAndPutBack always writting "Top" even for bottom
+* `13191bbfb` (2026-11-17 por **Paul Gibby**) — rework money or your life
+* `7d766d45d` (2026-11-17 por **PvtVoid**) — Fix Fractal Replication not getting Mirage + not working on defense
+* `f8b6ffdb6` (2026-11-17 por **PvtVoid**) — Fix Money or Your Life
+* `7566389fe` (2026-11-17 por **PvtVoid**) — Fix charts showing start of game at 20hp by default due to * on viserai_ursuper
+* `9d2d27502` (2026-11-17 por **PvtVoid**) — Fix lost in thoughts not revealing a card when you target yourself
+* `389003ae3` (2026-11-17 por **PvtVoid**) — Make Lady Barthimont a trigger on play instead of on resolve
+* `134aa92da` (2026-11-17 por **PvtVoid**) — Fix Give and Take trigger owner
+* `845e83fcd` (2026-11-17 por **PvtVoid**) — Update older cards not being trigger or resolving on play
+* `a4b507b03` (2026-11-17 por **PvtVoid**) — Add a disable effect arrival setting
+* `bdd3ef76e` (2026-11-17 por **PvtVoid**) — Make Runeblood Barrier and Ironsong Pride enter the arena effect instead of on card resolves
+* `cfce03318` (2026-11-17 por **PvtVoid**) — Bonds of Memory check gains life if any two cards banished this chain link share a name, instead of checking whether the newly banished card matches an earlier one
+* `727919def` (2026-11-17 por **PvtVoid**) — Fix Thaw only offering your own targets, add frozen items and auras.
+* `fbf6d9e72` (2026-11-17 por **PvtVoid**) — Fix Northern Winds to give aura "under any number of heroes’ control” and fix your own frozen cards being unfreeze at that start of the other player turn instead of yours
+* `a207ddd29` (2026-11-17 por **PvtVoid**) — Fix Snarky Prick not being a May ability
+* `fade69fc8` (2026-11-17 por **PvtVoid**) — Fix Murky water not checking for min cost
+* `b34fb2d66` (2026-11-17 por **PvtVoid**) — Fix Endless Arrow returning to the attacker hand and not its owner
+* `2a1382447` (2026-11-17 por **PvtVoid**) — Fix Shock Charmer to return 1 only if its targeting a hero
+* `07234e2f4` (2026-11-17 por **PvtVoid**) — Fix Amulet of Earth to work only on AA
+* `085e4b4b3` (2026-11-17 por **PvtVoid**) — Also Lexi
+* `0820c8de5` (2026-11-17 por **PvtVoid**) — Make ELE cards target any hero when legal
+* `777e8234a` (2026-11-16 por **Paul Gibby**) — fix runebleed robe to work with sinchants
+* `ccaa6f7d6` (2026-11-16 por **Paul Gibby**) — fix overlapping uids between graveyard and equipment
+* `e314accaf` (2026-11-16 por **PvtVoid**) — Fix php error logs
+* `b3f34a451` (2026-11-16 por **Paul Gibby**) — fix phial onto past chain links
+* `9c3541a90` (2026-11-16 por **PvtVoid**) — Add C&C and codex disruption stats
+* `c6079587e` (2026-11-16 por **PvtVoid**) — Merge branch 'main' of https://github.com/Talishar/Talishar
+* `94762740e` (2026-11-16 por **PvtVoid**) — Fix multiple Sand Cover getting destroyed, only the ward you chose prevents damage and gets destroyed
+* `b1f361fa0` (2026-11-16 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `4209a0173` (2026-11-16 por **Paul Gibby**) — refactor stealth reactions
+* `b3b6390cd` (2026-11-16 por **PvtVoid**) — Refactor Conduit of Frostburn + Stilleto
+* `fa07beef7` (2026-11-16 por **PvtVoid**) — Freezing Point no longer counts frozen arsenal cards + count frostbites in equipments
+* `62bd85731` (2026-11-16 por **PvtVoid**) — Refactor Arctic Incarceration and Glacial Horns
+* `b7086a4dc` (2026-11-16 por **PvtVoid**) — Make Stoke the Flames optional
+* `2a96adebc` (2026-11-16 por **PvtVoid**) — Fix Yendurai to only remove  its counter when damage would actually get through
+* `9d71a4f7b` (2026-11-16 por **PvtVoid**) — Fix Succumb to Winter not reading the good index for frozen cards
+* `849c914c3` (2026-11-16 por **PvtVoid**) — Fix Dampen to us INCREMENTCLASSSTATEBY like other arcane prevention cards
+* `555f1a16f` (2026-11-16 por **PvtVoid**) — Refactor Burn them All to use ChannelPitchColor like Parched Terrain
+* `791f9d10e` (2026-11-16 por **PvtVoid**) — Fix Dracona Optimai targeting
+* `50dbeb34f` (2026-11-16 por **PvtVoid**) — Fix Red Hot to always shuffle after revealing
+* `c58fe7950` (2026-11-16 por **PvtVoid**) — Merge branch 'main' of https://github.com/Talishar/Talishar
+* `e0e2f1b57` (2026-11-16 por **PvtVoid**) — Update CoreLogic.php
+* `2dfc73639` (2026-11-16 por **PvtVoid**) — Fix Tempest Aurora checking a card base cost, not the declared cost
+* `7fc5bd100` (2026-11-16 por **PvtVoid**) — Add banisher to Erradicate
+* `c0a8b54ce` (2026-11-16 por **PvtVoid**) — Fix Nitro Mechanoid absorbing an off-hand if there was one like Ornate Tessen
+* `bb55e5f57` (2026-11-16 por **PvtVoid**) — Fix rare case of Reincarnate with Berserk duplicating a card
+* `b741cb0f9` (2026-11-16 por **PvtVoid**) — Fix Shield Bash working on an off-hand with 0 block value
+* `49c76c483` (2026-11-16 por **PvtVoid**) — Fix Diabolic Ultimatum making the opponent choose before the player drawing the card
+* `d4e71274d` (2026-11-16 por **PvtVoid**) — Fix Mind Warp drawing before it shuffled the cards
+* `a37b67edc` (2026-11-16 por **PvtVoid**) — Make Blessing of Ingenuity a may ability
+* `bff5ff7ea` (2026-11-16 por **Paul Gibby**) — fix hit contracts being active when defending
+* `3395d1a1c` (2026-11-16 por **PvtVoid**) — Fix Wreck Havoc to me an optional turn face up
+* `eca9deba0` (2026-11-16 por **PvtVoid**) — Fix Infectious Host vs allies
+* `fdb3e4b5a` (2026-11-16 por **PvtVoid**) — Fix Visit the floating Dojo being optional
+* `7a1e95cba` (2026-11-16 por **PvtVoid**) — Fix Destructive Deliberation triggering on allies
+* `e50bc9879` (2026-11-16 por **PvtVoid**) — Fix Bonds always got go again, even when not played (e.g. Uzuri).
+* `249897a87` (2026-11-16 por **PvtVoid**) — Prevent Pendulum Trap from adding and empty card when the deck is empty
+* `6bff99a89` (2026-11-16 por **PvtVoid**) — Prevent blank card in hand from Mask of Malicious Manifestations
+* `dccc91bc1` (2026-11-16 por **PvtVoid**) — Make reporting players private
+* `cd06be213` (2026-11-16 por **PvtVoid**) — Remove duplicate
+* `a887b5bb0` (2026-11-16 por **PvtVoid**) — New alt arts
+* `9fc2807ac` (2026-11-16 por **PvtVoid**) — Fix Talisman of Featherfoot not working on weapons
+* `33fdd91ef` (2026-11-16 por **PvtVoid**) — Fix Crown of Reflection checking the  cost properly
+* `0c1fa2f13` (2026-11-16 por **PvtVoid**) — Fix Amulet of Assertiveness to no longer banishes right away. It now gives the current attack “when this hits, banish the top card”
+* `ee680560d` (2026-11-16 por **PvtVoid**) — Fix Sigil of Parapets checking for both players card played instead of only the owner
+* `260fa4eba` (2026-11-16 por **PvtVoid**) — Fix Amulet of Intervention being half coded before
+* `df002a249` (2026-11-16 por **PvtVoid**) — Fix Battering Bolt to check if the defender can reveal + proper discard path instead of unset/addgrave
+* `5622f3364` (2026-11-16 por **PvtVoid**) — Fix Imposing Visage + Frostbites
+* `61c74a38b` (2026-11-16 por **PvtVoid**) — Check fo 1H for Blood on her Hands and 2H for Shatter
+* `b277c5fba` (2026-11-16 por **PvtVoid**) — Fix Break of Dawn only protecting the hero and not allies
+* `b2e458777` (2026-11-16 por **PvtVoid**) — Fix Blistering Assault and Soul Cleaver go again checking on resolution instead of all the time
+* `125204deb` (2026-11-16 por **PvtVoid**) — Lost in Thought missing part
+* `d158ee184` (2026-11-16 por **PvtVoid**) — Put Dabble in Darkness name in its log
+* `288250a18` (2026-11-16 por **PvtVoid**) — Check for attack action cards for Dig Up Dinner (We now have 6 pow equipments)
+* `58c4df301` (2026-11-16 por **PvtVoid**) — Let player target themselves with Lost in Thought
+* `97ef5d94e` (2026-11-16 por **PvtVoid**) — Add missing legal targets to Northern Winds
+* `c9446e65d` (2026-11-16 por **PvtVoid**) — Update united we stand with missing heroes
+* `85f8b69cb` (2026-11-16 por **PvtVoid**) — Rework log from Inertia (MZBottom cards) to write 1 log instead of X times the same
+* `99e5dfe07` (2026-11-16 por **PvtVoid**) — Update Mortimer button typo
+* `eb58fedbc` (2026-11-16 por **PvtVoid**) — Update CardDictionary.php
+* `3ece420e5` (2026-11-16 por **PvtVoid**) — Backend performance improvements
+* `9a3fdbd5e` (2026-11-15 por **Paul Gibby**) — fix allies getting banished
+* `396b0a8d4` (2026-11-15 por **Paul Gibby**) — fix under the trap door to catch the card being destroyed
+* `7fe6aa5b4` (2026-11-15 por **PvtVoid**) — Merge pull request #1449 from Blighting/feat/equipment-values
+* `ec86ba9cb` (2026-11-15 por **Evgeny**) — Send a star as the block value of Arcanite Fortress and Base of the Mountain
+* `01bd49905` (2026-11-15 por **PvtVoid**) — Show card name instead of slug in My Decks
+* `91602d2f1` (2026-11-15 por **PvtVoid**) — Fix created token alt art now showing in My Decks
+* `ce3c3a267` (2026-11-15 por **PvtVoid**) — Merge pull request #1451 from Blighting/fix/match-history-held-result
+* `f85978af3` (2026-11-15 por **Evgeny**) — Record lethal wins in match history again
+* `f1909a25d` (2026-11-15 por **FaBrary**) — Show a FaBrary deck's pinned printings as alt arts (#1450)
+* `4ffa85502` (2026-11-14 por **Evgeny**) — Send printed block and power values for board equipment and weapons
+* `ea2dabcca` (2026-11-14 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `27195d995` (2026-11-14 por **Paul Gibby**) — better fix to hope merchants hood not shuffling
+* `8821df2b1` (2026-11-14 por **PvtVoid**) — Fix Merchant Hood
+* `cfc7f7f21` (2026-11-14 por **PvtVoid**) — Merge branch 'main' of https://github.com/Talishar/Talishar
+* `30a0cc5aa` (2026-11-14 por **PvtVoid**) — Another update to the queue
+* `b8e233a11` (2026-11-14 por **Paul Gibby**) — move unreleased set list to a shared location
+* `4c8777577` (2026-11-14 por **PvtVoid**) — Some queue updates
+* `e05e58bdc` (2026-11-14 por **PvtVoid**) — Add labels to Blessing of Qi
+* `74fe43bc7` (2026-11-14 por **PvtVoid**) — Dont let block players match each others in the queue
+* `9e153d3b7` (2026-11-14 por **Eugene**) — Keep a history of each account's last 20 matches (#1448)
+* `cde506377` (2026-11-14 por **PvtVoid**) — Add queue and rework create games
+* `e8ce29fde` (2026-11-14 por **PvtVoid**) — Shuffle Merchant hood even if the deck is empty
+* `9671148e4` (2026-11-14 por **PvtVoid**) — Prevent sending double results at end game and ask for undo after game is done
+* `da600f336` (2026-11-14 por **PvtVoid**) — Check pitch restriction for auto-pitch and fix Tome of Imperial Flame not auto pitching if said yes
+* `65abd2388` (2026-11-13 por **PvtVoid**) — Fix PayResourcesFromPool not doing the auto-pitch when paying for effects like bloodrot
+* `407634aeb` (2026-11-13 por **PvtVoid**) — Merge pull request #1447 from Blighting/revert/eye-of-ophidia
+* `cb4fa4ca7` (2026-11-13 por **Evgeny**) — Remove the Eye of Ophidia hit preview
+* `3fc7a24a9` (2026-11-13 por **PvtVoid**) — Fix php errors
+* `f940f4c8f` (2026-11-12 por **PvtVoid**) — Fix CR 4.4.3 order for the end of turn
+* `f77319bc7` (2026-11-12 por **PvtVoid**) — Fix php error logs
+* `b58dc74d5` (2026-11-12 por **Paul Gibby**) — rework shove off
+* `3089d46d5` (2026-11-12 por **Paul Gibby**) — make new assign effect to card work through the attack queue
+* `686e5f1d0` (2026-11-12 por **Paul Gibby**) — fix chromatic refinement with new assign effect to card
+* `3bdbfc064` (2026-11-12 por **Paul Gibby**) — if an effect needs attaching, it doesn't need CombatEffectActive
+* `15cf3a95f` (2026-11-12 por **Paul Gibby**) — update AssignEffectToCard to work with uzuri
+* `e53f17bc1` (2026-11-12 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `28de5453b` (2026-11-12 por **Paul Gibby**) — future facing fix to battle clearing bellow
+* `49b54620e` (2026-11-12 por **PvtVoid**) — Damage dealt by your ally now counts as you dealing damage to the opponent
+* `9a2ecb4a2` (2026-11-12 por **PvtVoid**) — Couple more fixes for metatype, Adjudicator class typo
+* `2e97794bd` (2026-11-12 por **PvtVoid**) — Fix Battle Clearing Bellow
+* `cf6d42146` (2026-11-12 por **PvtVoid**) — Implementation of Traits on Talishar
+* `48e0c0b46` (2026-11-12 por **PvtVoid**) — Add to Cogwerx Gyrostriders a defautl gem
+* `dc13f41f6` (2026-11-11 por **Evgeny**) — Show real lethal damage, chain-close heals and spectator hands in the hit preview
+* `dee32ab13` (2026-11-11 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `b19364e91` (2026-11-11 por **Paul Gibby**) — rework tarpit trap
+* `57195de98` (2026-11-11 por **PvtVoid**) — Merge branch 'main' of https://github.com/Talishar/Talishar
+* `42161e84c` (2026-11-11 por **PvtVoid**) — Fix php error logs
+* `7f58049b0` (2026-11-11 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `ebc9d9799` (2026-11-11 por **Paul Gibby**) — big change to arcane buff attaching
+* `1c4b64838` (2026-11-11 por **PvtVoid**) — Fix seeded random with 2 of the same card in hand not discarding the same way after an undo
+* `5f7ebd94f` (2026-11-11 por **PvtVoid**) — Fix emergency services curing multiple of the same disease
+* `42f6fe47e` (2026-11-11 por **PvtVoid**) — Fix php error log
+* `c2be43b72` (2026-11-11 por **Evgeny**) — Add a dry-run hit preview for the current attack
+* `821367e17` (2026-11-11 por **PvtVoid**) — Update cards created tab in stats
+* `b36b6abff` (2026-11-11 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `f6db75ee2` (2026-11-11 por **Paul Gibby**) — make oasis lifegain optional if on manual targeting
+* `190c0300b` (2026-11-11 por **PvtVoid**) — Improve mobile animation on EffectArrival
+* `58c715766` (2026-11-10 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `67943c4ac` (2026-11-10 por **Paul Gibby**) — fix edge case in DrawAndPutBack for the bottom card
+* `805fe4700` (2026-11-10 por **PvtVoid**) — Merge branch 'main' of https://github.com/Talishar/Talishar
+* `9c647dd48` (2026-11-10 por **PvtVoid**) — Don't show/save bot games in recent played games
+* `7042e4fe0` (2026-11-10 por **PvtVoid**) — Update RecentGameLibraries.php
+* `bf4a14797` (2026-11-10 por **PvtVoid**) — Keep last 3 games saved and compressed for user to replay/save them later
+* `4970d5a00` (2026-11-10 por **PvtVoid**) — Don't automatically pick a card for Provoke if your hand is all the same cards
+* `af33ce6d5` (2026-11-10 por **PvtVoid**) — Try to prevent double pass on lag
+* `303e87f2c` (2026-11-10 por **PvtVoid**) — Log fix for replay dice roll
+* `0e073bd0a` (2026-11-10 por **PvtVoid**) — Add in replay the roll result
+* `efa9a1b35` (2026-11-10 por **PvtVoid**) — Log damage prevented by Frailty
+* `6d66fc98b` (2026-11-10 por **Paul Gibby**) — add effect index to IsCombatEffectActive
+* `87174f543` (2026-11-10 por **Paul Gibby**) — add safeguard to GiveDiseaseAwait
+* `ff1503ab4` (2026-11-10 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `a542e6336` (2026-11-10 por **Paul Gibby**) — add safeguards to StealAura
+* `c0c9e313d` (2026-11-10 por **PvtVoid**) — Merge pull request #1443 from Blighting/feat/fanned-hand-pc-tip
+* `1998095c9` (2026-11-10 por **Evgeny**) — Merge remote-tracking branch 'origin/main' into feat/fanned-hand-pc-tip
+* `025a3b0bf` (2026-11-10 por **PvtVoid**) — Allow users to change deck in a rematch
+* `742e5ddb0` (2026-11-10 por **PvtVoid**) — Fix X was destroyed under 1 log
+* `a1a6e93be` (2026-11-10 por **PvtVoid**) — Add disease stats
+* `9c63674db` (2026-11-09 por **Paul Gibby**) — add "EffectNeedsAttaching" to cogwerx gyrostriders
+* `5b5605305` (2026-11-09 por **Paul Gibby**) — fix open the gate and act on intel
+* `6371b52e6` (2026-11-09 por **Paul Gibby**) — first batch of MPB cards
+* `15ec283c6` (2026-11-09 por **Paul Gibby**) — min equipment
+* `ecb719985` (2026-11-08 por **Paul Gibby**) — fix share name to handle both gamestate sanitized and unsanitized for meld cards
+* `569f123dd` (2026-11-08 por **Paul Gibby**) — fix capitalization
+* `68192e844` (2026-11-07 por **Paul Gibby**) — apply errata to murky water
+* `6eab16ee6` (2026-11-07 por **Paul Gibby**) — make repeat recon properly a state based trigger
+* `ff09e3d98` (2026-11-07 por **Paul Gibby**) — fix tailored targeting with meld cards
+* `e4cddc00d` (2026-11-06 por **Paul Gibby**) — mark MPA legal
+* `28b528971` (2026-11-06 por **Paul Gibby**) — switch Banish->remove to use RemoveBanish, better tested
+* `5d1440ad2` (2026-11-06 por **Paul Gibby**) — stardardize names for hero preferrence lobby joining
+* `c1d79cd4c` (2026-11-06 por **Paul Gibby**) — fix gauntlets of iron will with uzuri
+* `9029726cc` (2026-11-06 por **Paul Gibby**) — cogwerx gyrostriders
+* `29550d510` (2026-11-06 por **Paul Gibby**) — everything but cogwerx gyrostriders
+* `4b6195c63` (2026-11-06 por **Paul Gibby**) — set babaza and zuul block values
+* `cd0b361f5` (2026-11-05 por **Paul Gibby**) — babaza and zuul
+* `2f7db5b3b` (2026-11-05 por **Paul Gibby**) — add MPBCards
+* `14dda210c` (2026-11-05 por **Paul Gibby**) — scaffolding for the rest of the keynote cards
+* `bc8256fd7` (2026-11-05 por **Paul Gibby**) — kickback, whisper shot, rocket powered arrow
+* `5936e21ce` (2026-11-05 por **Paul Gibby**) — vengeance never dies
+* `ea7104e54` (2026-11-05 por **Paul Gibby**) — fix expense not spared targeting
+* `29a1db39d` (2026-11-05 por **Paul Gibby**) — clean up AMOCards
+* `628603e46` (2026-11-05 por **Paul Gibby**) — remove Special functions from MPA
+* `83f3eaa06` (2026-11-05 por **Paul Gibby**) — vengeance never dies prototype
+* `9826f03e0` (2026-11-05 por **Paul Gibby**) — modernize RKO
+* `c44c25329` (2026-11-05 por **Paul Gibby**) — fix break down the bloodlines
+* `33da3a015` (2026-11-05 por **Paul Gibby**) — fix easy prey to work on weapons
+* `aa03bcaef` (2026-11-04 por **Paul Gibby**) — funded research and emergency services
+* `521d32929` (2026-11-04 por **Paul Gibby**) — final found bugs
+* `bed79a814` (2026-11-04 por **Paul Gibby**) — MPA generics
+* `3bd25648e` (2026-11-04 por **Paul Gibby**) — all assassin cards in MPA
+* `e0f38fe7e` (2026-11-04 por **Paul Gibby**) — another batch of MPA
+* `b834aae20` (2026-11-04 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `986d41632` (2026-11-04 por **Paul Gibby**) — batch of MPA cards
+* `a45a106c7` (2026-11-04 por **PvtVoid**) — Php error logs fix
+* `cdc97ed6c` (2026-11-04 por **PvtVoid**) — Remove spectating requirements
+* `70ef466a8` (2026-11-04 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `6c0f7faf7` (2026-11-04 por **Paul Gibby**) — assassin class draft equipment
+* `6b857fa39` (2026-11-04 por **PvtVoid**) — Merge branch 'main' of https://github.com/Talishar/Talishar
+* `e3e872c93` (2026-11-04 por **PvtVoid**) — Add notes to replays and snapshots
+* `38e395392` (2026-11-04 por **Paul Gibby**) — fix repeat reconnaissance to be a state trigger
+* `c179e9ede` (2026-11-04 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `68723d49f` (2026-11-04 por **Paul Gibby**) — draft equipment
+* `8b71ec6ec` (2026-11-04 por **PvtVoid**) — Update GameHealth
+* `20cdaf20a` (2026-11-04 por **Paul Gibby**) — cleaning up AMO cards in MPA
+* `85f582683` (2026-11-04 por **Paul Gibby**) — fix act on intel whereabouts context
+* `4de8036b3` (2026-11-04 por **Paul Gibby**) — fix pinpoint elimination gamestate unsanitize
+* `ed905c361` (2026-11-04 por **Paul Gibby**) — fix spiders cut condition
+* `4f671cda6` (2026-11-04 por **Paul Gibby**) — remove call to missing function
+* `fc37ef81a` (2026-11-04 por **PvtVoid**) — New options: disable shortcut + Hide Log Noise and browser notifications when away (opt-in)
+* `fb5e8d926` (2026-11-04 por **PvtVoid**) — Volume and Sounds settings
+* `14fdf032d` (2026-11-04 por **PvtVoid**) — More accessibility setting options
+* `0abd9e001` (2026-11-03 por **PvtVoid**) — Merge pull request #1444 from Talishar/heave-rework
+* `5c2967055` (2026-11-03 por **Paul Gibby**) — heave rework
+* `71285b5d1` (2026-11-03 por **PvtVoid**) — Remove dead code
+* `d563b546e` (2026-11-03 por **PvtVoid**) — Allo metafy articles/post to be on the community content highlight
+* `e7ddfe706` (2026-11-03 por **Paul Gibby**) — fix danger digits with a dagger after itself in the char
+* `c35f76567` (2026-11-03 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `90bd53952` (2026-11-03 por **Paul Gibby**) — act on intel not optional
+* `91b51906a` (2026-11-03 por **PvtVoid**) — Clear some border-radius and update game description heroes choices based on format
+* `a7b535579` (2026-11-03 por **PvtVoid**) — Remove all useless puzzle code
+* `2fe1d4d9d` (2026-11-03 por **PvtVoid**) — Cleanup unused code
+* `d578dd04f` (2026-11-02 por **Paul Gibby**) — fix some OtherPlayer calls
+* `2a71c4c3d` (2026-11-02 por **Paul Gibby**) — last of the spoiled MPA cards
+* `920f27f2a` (2026-11-02 por **Paul Gibby**) — wristcuff_injectors blade break
+* `c5c4119a1` (2026-11-02 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `c5fdcfb33` (2026-11-02 por **Paul Gibby**) — big batch of MPA cards
+* `e6f48d63b` (2026-11-02 por **PvtVoid**) — Fix lobby going dead if the same player join/leave 3 times
+* `e5c4c4e77` (2026-11-02 por **PvtVoid**) — Refactor ByColor and OtherPlayer
+* `fdc5d7c27` (2026-11-02 por **PvtVoid**) — Remove dead code
+* `a8e9fa77b` (2026-11-02 por **PvtVoid**) — Refactor zone wrapper base class
+* `92c8ba8e7` (2026-11-02 por **PvtVoid**) — Refactor Search zone lookups
+* `ca8e0f16f` (2026-11-02 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `abf5aa40e` (2026-11-02 por **Paul Gibby**) — fix tailored targeting with another buff on the card
+* `499395b5b` (2026-11-02 por **PvtVoid**) — Update GameHealthReport
+* `f5dc62ad2` (2026-11-02 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `831d6d68a` (2026-11-02 por **Paul Gibby**) — allow tailored targeting to work when flicking while attacking an ally
+* `1219cd44f` (2026-11-02 por **PvtVoid**) — GameHealthReport
+* `bbf1765b3` (2026-11-02 por **Paul Gibby**) — fix beacon of victory search
+* `2e1645136` (2026-11-02 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `1b3c9d8c0` (2026-11-02 por **Paul Gibby**) — refactor beacon of victory
+* `9b03b5886` (2026-11-02 por **PvtVoid**) — php error logs fixes
+* `5aa1071b0` (2026-11-02 por **PvtVoid**) — Fix favorites saved deck always saved even when failling
+* `bd681f9e2` (2026-11-02 por **PvtVoid**) — Fix multiple copy of Will of Arcana amp effect showing as 1
+* `19d3437d0` (2026-11-02 por **PvtVoid**) — Fix mods not being replaced for piles
+* `dc8c0e490` (2026-11-02 por **PvtVoid**) — Update BuildPlayerInputPopup.php
+* `b5f718908` (2026-11-02 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `3501ed033` (2026-11-02 por **Paul Gibby**) — isolation vestment only discounts when attacking a hero
+* `83307fb08` (2026-11-02 por **PvtVoid**) — Fix Min/Mad mastery + update spectator list with filters, turn and life
+* `707b1b203` (2026-11-02 por **PvtVoid**) — Standardize and carry more information about card in the player prompt for easier recognizing which one to choose
+* `d51d2e346` (2026-11-02 por **PvtVoid**) — Add Graven Call in discard a gem
+* `67a50f535` (2026-11-02 por **PvtVoid**) — Add Edge Laden plate gem
+* `0585c0f1a` (2026-11-02 por **PvtVoid**) — Update zones with quick switch to banish and better sorting to replicate IRL zones
+* `b47105db5` (2026-11-01 por **Paul Gibby**) — add mortimer precon
+* `3c5362a55` (2026-11-01 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `e5d3861ee` (2026-11-01 por **Paul Gibby**) — fix uid tracking for attack queue attacks
+* `98671ec75` (2026-11-02 por **PvtVoid**) — Add "Hide hand from friends" settings and an "open hand" option for private games
+* `30c4d4f13` (2026-11-02 por **PvtVoid**) — Allow users to remove one blocking card at a time
+* `434e167c0` (2026-11-02 por **PvtVoid**) — Merge branch 'main' of https://github.com/Talishar/Talishar
+* `8bdc59a6c` (2026-11-02 por **PvtVoid**) — Add a "Offer Draw" button for stalemate or "Claim Draw" if someone disconnected
+* `07cd0f712` (2026-11-01 por **Paul Gibby**) — make battered beaten and broken count equipped auras
+* `fd3d0df78` (2026-11-01 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `571be318d` (2026-11-01 por **Paul Gibby**) — AMO cards
+* `6c2d5dada` (2026-11-01 por **PvtVoid**) — Improve single player bots
+* `6aa6190af` (2026-11-01 por **PvtVoid**) — Add guard to undo
+* `61aebc38b` (2026-11-01 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `015c7b05d` (2026-11-01 por **Paul Gibby**) — allow monolith of galcia to work on frozen meklovossen
+* `7c13bc7dc` (2026-11-01 por **PvtVoid**) — Improve moderation window for reports and warnings indicator
+* `145a30fff` (2026-11-01 por **PvtVoid**) — Fix php error logs
+* `21d3f413c` (2026-11-01 por **PvtVoid**) — Try to improve puzzles solver logic
+* `73f2fef82` (2026-11-01 por **PvtVoid**) — Fix rule 7.7.3 skipping every 2nd item
+* `9241d8bc0` (2026-11-01 por **PvtVoid**) — Merge branch 'main' of https://github.com/Talishar/Talishar
+* `627de2790` (2026-11-01 por **PvtVoid**) — Fix so damage bonus isn't applied multiple times if an multiple targets are hit at once
+* `5b26969ed` (2026-11-01 por **PvtVoid**) — Put allies in owner graveyard and not controller
+* `9a50614fb` (2026-11-01 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `13193ec0c` (2026-11-01 por **Paul Gibby**) — make oasis respite work on burn up
+* `5bb2ab22d` (2026-11-01 por **PvtVoid**) — Fix Cutty_Shark_Quick_Clip_Yellow code never being reached
+* `cdf77f156` (2026-11-01 por **PvtVoid**) — Fix Reaping Blade precedence
+* `3d24ef611` (2026-11-01 por **PvtVoid**) — Fix all disease tokens to have effectController and work on Sick Intent's
+* `f8176c17e` (2026-11-01 por **PvtVoid**) — Fix courrier having wrong data in fabcube
+* `bada51458` (2026-11-01 por **PvtVoid**) — Fix Bloodied Shield missing BladeBreak
+* `5c78bcceb` (2026-11-01 por **PvtVoid**) — Fix Sick Intent checking for $i instead of $j
+* `46ef7b52d` (2026-11-01 por **PvtVoid**) — Cout Exertion for Prolonged Illness
+* `5fa69a09b` (2026-11-01 por **Paul Gibby**) — painful choice live
+* `3eff9b351` (2026-10-31 por **Paul Gibby**) — painful choice prototype
+* `84fa711f4` (2026-10-31 por **Paul Gibby**) — spike slasher live
+* `3d1ec47e9` (2026-10-31 por **Paul Gibby**) — fix flicked phial dagger when attacking an ally
+* `c601f8c18` (2026-10-31 por **Paul Gibby**) — better fix for auto-pitching cards to effects
+* `7163deab8` (2026-10-31 por **Paul Gibby**) — Revert "extend AutoPitchForcedSetting to PitchCard"
+* `56e472298` (2026-10-31 por **Paul Gibby**) — extend AutoPitchForcedSetting to PitchCard
+* `4dab84ae4` (2026-10-31 por **Paul Gibby**) — don't discount activated reactions
+* `7b915d4d1` (2026-10-31 por **Paul Gibby**) — make spike slasher persist through uzuri ability
+* `368bde8db` (2026-10-31 por **Paul Gibby**) — spike slasher prototype
+* `254bb65c2` (2026-10-31 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `71c1a006b` (2026-10-31 por **Paul Gibby**) — update we take candy team member's capitalization
+* `c969ff179` (2026-10-31 por **PvtVoid**) — Cindra LL
+* `482c14270` (2026-10-30 por **PvtVoid**) — Last fix for shared replays
+* `1f2e8bae6` (2026-10-30 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `c858d8a4b` (2026-10-30 por **Paul Gibby**) — fix sick intent being active on defense
+* `899fdf8c7` (2026-10-30 por **PvtVoid**) — Another update to fix shared replay link image
+* `376a9e4d8` (2026-10-30 por **PvtVoid**) — Fix shared replay image
+* `019b66ee9` (2026-10-30 por **PvtVoid**) — Try to make the replay shared link interesting
+* `49b36fb43` (2026-10-30 por **Paul Gibby**) — track meklovossen playability with direct subcard count
+* `58c7ba5c4` (2026-10-30 por **Paul Gibby**) — fix checking for bribe the guard on a past chain link
+* `6772d1e49` (2026-10-30 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `6c333589d` (2026-10-30 por **Paul Gibby**) — make the seeds trigger sick intent
+* `2eabddc87` (2026-10-30 por **PvtVoid**) — Php error logs fixes
+* `f8446f682` (2026-10-29 por **Paul Gibby**) — fix bribe the guards against multiple blocks
+* `268ce4e94` (2026-10-29 por **Paul Gibby**) — fix wagers to check current link rather than past link
+* `04db26de6` (2026-10-29 por **Paul Gibby**) — fix soul harvest with facedown cards
+* `2ee805ceb` (2026-10-29 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `570bad611` (2026-10-29 por **Paul Gibby**) — Zane release
+* `d3c72f708` (2026-10-29 por **PvtVoid**) — Php error logs fix
+* `7b7b108f1` (2026-10-29 por **PvtVoid**) — Merge branch 'main' of https://github.com/Talishar/Talishar
+* `5b624dcb6` (2026-10-29 por **Paul Gibby**) — sickening cards
+* `bac98e640` (2026-10-29 por **Paul Gibby**) — concoct agony and sick intent
+* `847755526` (2026-10-29 por **PvtVoid**) — Merge branch 'main' of https://github.com/Talishar/Talishar
+* `58607b923` (2026-10-29 por **PvtVoid**) — PHP performance improvements
+* `ad1bf90ba` (2026-10-29 por **Paul Gibby**) — fix capitalization
+* `3f73012ff` (2026-10-29 por **Paul Gibby**) — test adding myself back into team take candy
+* `587df42fe` (2026-10-29 por **Paul Gibby**) — remove self from take candy
+* `04c68e916` (2026-10-29 por **Paul Gibby**) — add thing back
+* `4a1cb5be9` (2026-10-29 por **Paul Gibby**) — remove thing
+* `4a04da224` (2026-10-29 por **Paul Gibby**) — nothing
+* `6b0a05a81` (2026-10-29 por **Paul Gibby**) — missed a thing
+* `0b8ed9baf` (2026-10-29 por **Paul Gibby**) — Add we take candy team
+* `cd73aeb61` (2026-10-29 por **Paul Gibby**) — MPA generated update
+* `2b642dc18` (2026-10-29 por **Paul Gibby**) — disable layer step go again checks if the effect is associated with an attack
+* `41aa99434` (2026-10-29 por **Evgeny**) — Save whether the fanned hand tip was shown
+* `e993cf569` (2026-10-29 por **Paul Gibby**) — sick intent prototype
+* `f8aea8984` (2026-10-29 por **Paul Gibby**) — relentless pursuit should only go to the bottom if you've attacked the hero
+* `bf80b8dd7` (2026-10-29 por **Paul Gibby**) — fix bribe the guards
+* `ca61be233` (2026-10-28 por **Paul Gibby**) — uzuri stealths
+* `ce3a09c26` (2026-10-28 por **Paul Gibby**) — don't let the defender activate an attacking rally
+* `210eb0fbf` (2026-10-28 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `33fc3aa6f` (2026-10-28 por **Paul Gibby**) — uzuri stealth prototypes
+* `0c372d8f8` (2026-10-28 por **PvtVoid**) — Add implicit value toggle (for ally damage for example)
+* `059202d2f` (2026-10-28 por **Paul Gibby**) — flip the script
+* `6baef1d81` (2026-10-28 por **Paul Gibby**) — Merge pull request #1442 from Blighting/fix/dwarf-preblock-power
+* `53fbfe90d` (2026-10-28 por **Evgeny**) — Keep the Dwarf +1 in the attacker's power during the defend step
+* `57fb8ae74` (2026-10-27 por **PvtVoid**) — Merge branch 'main' of https://github.com/Talishar/Talishar
+* `1ae79e07c` (2026-10-27 por **PvtVoid**) — Fix UsedOverlay not being consistant (Whiskers for example)
+* `b7c7b2bf0` (2026-10-27 por **Paul Gibby**) — remove resolved comment
+* `26904ac37` (2026-10-27 por **Paul Gibby**) — fix name checking for tailored targeting on the past chain link
+* `b5910c2a1` (2026-10-27 por **Paul Gibby**) — fix polly going to the wrong banish zone
+* `761244d47` (2026-10-27 por **Paul Gibby**) — remove weird meld logic before arc lightning check
+* `f8ca4da6e` (2026-10-27 por **Paul Gibby**) — tailored targeting live
+* `fae122157` (2026-10-27 por **Paul Gibby**) — skip paygoldinstead if heart of bladehold already made things free
+* `2a0ce9a31` (2026-10-27 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `c00138d69` (2026-10-27 por **Paul Gibby**) — tailored targeting prototype
+* `82c9b7f1a` (2026-10-27 por **PvtVoid**) — Make auras token have 1 gem state
+* `7d8156f8d` (2026-10-27 por **PvtVoid**) — Merge branch 'main' of https://github.com/Talishar/Talishar
+* `d4f1e8445` (2026-10-27 por **PvtVoid**) — Keep the same order of cards when resolving different options from Long Whisker Loyalty
+* `6ff1c25f3` (2026-10-26 por **Paul Gibby**) — more generalized fix to nebula duality
+* `170841a22` (2026-10-26 por **Paul Gibby**) — fix nebula duality and wildfire
+* `3fc375d3f` (2026-10-26 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `39f44d7af` (2026-10-26 por **Paul Gibby**) — demoralize the dracai live
+* `51e7c37c6` (2026-10-26 por **PvtVoid**) — Bash and Blood CB
+* `814ffa685` (2026-10-26 por **PvtVoid**) — Improve clarity on why you can't spectate
+* `6f068955a` (2026-10-26 por **Paul Gibby**) — demoralize the dracai prototype
+* `b1fff32fd` (2026-10-26 por **Paul Gibby**) — make lightning press work in the layer step of the opponent's attack
+* `0133c9b28` (2026-10-26 por **Paul Gibby**) — reapply fresh from the forge fix (with bug patched)
+* `90eb0d6b6` (2026-10-26 por **PvtVoid**) — Revert "make fresh from the forge work with kiss of death"
+* `7eac1c92b` (2026-10-25 por **Paul Gibby**) — make fresh from the forge work with kiss of death
+* `4774e0d29` (2026-10-25 por **Paul Gibby**) — rechecked the exact wording of the card
+* `49476abca` (2026-10-25 por **Paul Gibby**) — cadaver handlers prototype
+* `caae0ccfb` (2026-10-25 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `63c15d133` (2026-10-25 por **Paul Gibby**) — 10/26 bnr
+* `185245ce0` (2026-10-25 por **PvtVoid**) — Fix some replays bugs with labels
+* `0a9c6b244` (2026-10-25 por **Paul Gibby**) — rework demolition crew to work with modal cards
+* `3d7896758` (2026-10-25 por **Paul Gibby**) — add a log message for the number of runechant triggers
+* `67d110a46` (2026-10-25 por **Paul Gibby**) — fix burnished bunkerplate
+* `46cd4cda4` (2026-10-24 por **Paul Gibby**) — rework unmake the underlings to use awaits so I can add a log message
+* `63c2201f1` (2026-10-24 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `f350be752` (2026-10-24 por **Paul Gibby**) — make meklovossen unlimited use
+* `d64ee1701` (2026-10-24 por **PvtVoid**) — Php backend performance improvements
+* `7903b910d` (2026-10-24 por **PvtVoid**) — Update Metafy link from documentation
+* `560e62cd0` (2026-10-23 por **PvtVoid**) — Merge branch 'main' of https://github.com/Talishar/Talishar
+* `096dc3893` (2026-10-23 por **PvtVoid**) — Lock spectating behind some requirements
+* `ae512bef6` (2026-10-23 por **PvtVoid**) — Merge pull request #1441 from Blighting/feat/landscape-tip
+* `9da448b74` (2026-10-23 por **Evgeny**) — Save whether the landscape layout tip was shown
+* `1665f23bd` (2026-10-23 por **Paul Gibby**) — mario and Fai LL
+* `a88623e9c` (2026-10-23 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `aec656382` (2026-10-23 por **Paul Gibby**) — switch graveling growl to use Num6PowPutIntoBanish
+* `dcb758dd4` (2026-10-22 por **PvtVoid**) — Allow mods to delete wrong reports
+* `106b8b486` (2026-10-22 por **Paul Gibby**) — rework plasma purifier to always have mode selection
+* `d377bad20` (2026-10-22 por **Paul Gibby**) — refactor evo breakers
+* `86bdc705b` (2026-10-22 por **PvtVoid**) — Merge pull request #1440 from Blighting/fix/replay-ignore-undo-requests
+* `c6320eec1` (2026-10-22 por **Evgeny**) — Hide undo request popups from replay viewers
+* `6db38c34a` (2026-10-22 por **PvtVoid**) — Merge branch 'main' of https://github.com/Talishar/Talishar
+* `1c30d759d` (2026-10-22 por **PvtVoid**) — Change inactivity timer based on the game description
+* `3fc2af026` (2026-10-22 por **Paul Gibby**) — make make goldkis rum untapping effect administrative
+* `d567b33ac` (2026-10-22 por **Paul Gibby**) — fix arcanic reproach and ally attacks
+* `bf608c45d` (2026-10-21 por **Paul Gibby**) — only disable tunic border when below 3 energy counters
+* `48c82e6f0` (2026-10-21 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `2a14c4cd3` (2026-10-21 por **Paul Gibby**) — fix doomsaying auto-passing
+* `74b862730` (2026-10-21 por **Paul Gibby**) — Merge pull request #1439 from ben4643/lightning-greaves-gem
+* `e28a3e491` (2026-10-21 por **Paul Gibby**) — switch embrace ursur to exp_may
+* `8deca7ba7` (2026-10-20 por **Ben**) — add gem to lightning greaves
+* `88bca5499` (2026-10-20 por **Paul Gibby**) — correctly tag the player in the uid of cards played from hand
+* `cc6fe41c6` (2026-10-20 por **Paul Gibby**) — make sure to handle cards on the stack that didn't have a uid before
+* `1e90bce1c` (2026-10-20 por **Paul Gibby**) — fix under the trap door to be more robust to card types
+* `31a6bbbab` (2026-10-20 por **Paul Gibby**) — manually specify some rarities
+* `d3530fa33` (2026-10-20 por **PvtVoid**) — Add block users moderation tool + Turn off chat
+* `d0c1a6f2c` (2026-10-20 por **Paul Gibby**) — fix barbed barrage with new targeting
+* `e7376f174` (2026-10-20 por **Paul Gibby**) — properly make stolen corpses cease to exist
+* `33525538f` (2026-10-20 por **Paul Gibby**) — fix murky water counting echoing trap
+* `76ffd8be1` (2026-10-19 por **Paul Gibby**) — fix beat of the ironsong making everything unpreventable
+* `51b319c5a` (2026-10-19 por **Paul Gibby**) — mercurial skies should not apply to weapons
+* `bfdb951cd` (2026-10-19 por **Paul Gibby**) — fully remove Power modifier update
+* `dd197c369` (2026-10-19 por **Paul Gibby**) — remove call to PropertyModifierApplied
+* `82cee0bc4` (2026-10-19 por **Paul Gibby**) — Revert "Make Korshem not manual"
+* `2ade83591` (2026-10-19 por **Paul Gibby**) — give allies back from jack be before decay triggers
+* `0c4d5ec3d` (2026-10-19 por **Paul Gibby**) — refactor barbed undertow
+* `56780219a` (2026-10-19 por **Paul Gibby**) — don't let horrors of the past copy itself
+* `a0833ae11` (2026-10-19 por **Paul Gibby**) — fix opting automation during the end phase
+* `c05316959` (2026-10-19 por **Paul Gibby**) — fix boltn shot go again when base power reduced
+* `d38d89cbb` (2026-10-19 por **PvtVoid**) — Fix bot ignoring starstruck and other effects
+* `273acc9da` (2026-10-19 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `40681e716` (2026-10-19 por **Paul Gibby**) — fix restless cleric under war
+* `6f4c8efdc` (2026-10-19 por **PvtVoid**) — Merge pull request #1434 from gr4dz3r0/gradely-deck-import
+* `6bc875e51` (2026-10-18 por **Paul Gibby**) — fix min and humble
+* `a2e7ae582` (2026-10-18 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `c8dd3b02c` (2026-10-18 por **Paul Gibby**) — refactor rko (and give him a gem)
+* `5983d8dd9` (2026-10-18 por **PvtVoid**) — Don't show on-hit for Gusto if nothing was named
+* `ced7427dc` (2026-10-18 por **Paul Gibby**) — refactor miraging metamorph and update TargetAttack
+* `bdf8e8ba5` (2026-10-18 por **Paul Gibby**) — fix prolonged illness to count ddiseases destroyed before it was played
+* `1c1d22005` (2026-10-18 por **Paul Gibby**) — fix horrors of the past
+* `efaebff0b` (2026-10-18 por **Paul Gibby**) — enable phial of calamity
+* `9733c5244` (2026-10-18 por **Paul Gibby**) — fix LinkCard Destroy putting the wrong card in yard
+* `15a5ed5fd` (2026-10-18 por **Paul Gibby**) — prototype phial of calamity
+* `bf5c4ca55` (2026-10-18 por **Paul Gibby**) — allow cutting retort to choose token copies
+* `6771fbbe9` (2026-10-18 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `573d68998` (2026-10-18 por **Paul Gibby**) — fix backside of figment of hope counting as an AA
+* `60b7c0909` (2026-10-18 por **PvtVoid**) — Merge pull request #1438 from Blighting/fix/spectator-response-cache-key
+* `adad4b91f` (2026-10-18 por **Evgeny**) — Share cached game state between spectators who see the same board
+* `b1c19e51a` (2026-10-17 por **Paul Gibby**) — add some gems
+* `2905ab9f6` (2026-10-18 por **gr4dz3r0**) — refactor: Simplify Gradely deck integration
+* `1b3e5afe0` (2026-10-17 por **Paul Gibby**) — add warning message when opt validation fails
+* `7530a673c` (2026-10-17 por **Paul Gibby**) — fix hurl
+* `ea282e94d` (2026-10-17 por **Paul Gibby**) — refactor zap clappers
+* `461076e58` (2026-10-17 por **Paul Gibby**) — spacebar to submit reordered triggers
+* `976fa49ab` (2026-10-16 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `985be28c3` (2026-10-16 por **Paul Gibby**) — fix veil and shelter from the storm
+* `c50876ad0` (2026-10-16 por **PvtVoid**) — Fix Coercive + Opt duplication issue.
+* `8507fd9cb` (2026-10-16 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `8f7f167d4` (2026-10-16 por **Paul Gibby**) — refactor nimblism
+* `aff9597f4` (2026-10-16 por **PvtVoid**) — Rework Boltyn, V of the Vanguard and Exude to affect previous chain links
+* `ef2fb40ba` (2026-10-16 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `f39e90d33` (2026-10-16 por **Paul Gibby**) — fix spire sniping with an empty deck
+* `2db912681` (2026-10-16 por **PvtVoid**) — Allow players to choose which mode to use when playing a card from banish
+* `1115f5e41` (2026-10-16 por **Paul Gibby**) — update generated dictionary
+* `df76c37f7` (2026-10-16 por **Paul Gibby**) — add joke flow baited hook
+* `274415719` (2026-10-16 por **Paul Gibby**) — fix gold baited hook and rippleaway
+* `9871e6aab` (2026-10-16 por **Paul Gibby**) — refactor gold-baited hook
+* `ae9923664` (2026-10-16 por **Paul Gibby**) — fix attack targeting while blocking
+* `d31975f86` (2026-10-16 por **Paul Gibby**) — fix curative ceremony with no modes
+* `acc237657` (2026-10-16 por **Paul Gibby**) — fix pain in teh backside
+* `cce8c4c36` (2026-10-16 por **Paul Gibby**) — better fix to attack targeting at instant speed
+* `712d7761e` (2026-10-16 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `3e4a51d26` (2026-10-16 por **Paul Gibby**) — partially revert fix
+* `c9a53f2a9` (2026-10-16 por **Paul Gibby**) — Merge pull request #1435 from Talishar/flick-rework
+* `32986318c` (2026-10-16 por **Paul Gibby**) — Merge branch 'main' into flick-rework
+* `eb3f56fd3` (2026-10-16 por **Paul Gibby**) — fix issues Blightning's AI found
+* `7b7e69d4f` (2026-10-16 por **Paul Gibby**) — fix attack targeting for instant attacks
+* `aa302c21b` (2026-10-16 por **Paul Gibby**) — whitespace fix
+* `d9a0833fa` (2026-10-16 por **Paul Gibby**) — fix soul harvest play condition to check face-down cards
+* `b48d7b89a` (2026-10-16 por **Paul Gibby**) — fix back alleys and tome of pandemonium
+* `d1856cda7` (2026-10-15 por **Paul Gibby**) — rework all flick effects
+* `bcd9e6a8c` (2026-10-16 por **gr4dz3r0**) — feat: Add Gradely deck integration
+* `75689e48a` (2026-10-15 por **Paul Gibby**) — add prototype mortimers lab
+* `b6376eab7` (2026-10-15 por **PvtVoid**) — Living Legend: Dash, Kassai, and Oscilio
+* `c03ae8ef4` (2026-10-15 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `9ae9f2c5f` (2026-10-15 por **Paul Gibby**) — revere the copper idol
+* `acc0f5fb9` (2026-10-15 por **PvtVoid**) — Merge branch 'main' of https://github.com/Talishar/Talishar
+* `85adb170b` (2026-10-15 por **PvtVoid**) — Add Extinction Level Event name
+* `3b876a606` (2026-10-15 por **Paul Gibby**) — fix back alley triggers when the opponent banishes them
+* `1a2c672f9` (2026-10-15 por **Paul Gibby**) — quiet and raging streets
+* `41d6e7f65` (2026-10-15 por **Paul Gibby**) — cure all elixir
+* `0d2050421` (2026-10-15 por **Paul Gibby**) — fix huxley banishing two stealths
+* `039be3cf5` (2026-10-15 por **Paul Gibby**) — swap spit and patient zero
+* `51900589a` (2026-10-15 por **Paul Gibby**) — label extinction level event
+* `3930f57d9` (2026-10-15 por **Paul Gibby**) — fix vyle and breaklines
+* `9091145b5` (2026-10-15 por **Paul Gibby**) — fix nitromechanoid using both weapons
+* `9186c7c74` (2026-10-15 por **Paul Gibby**) — boosting over madness spiral only counts as one boost
+* `2e5825be9` (2026-10-15 por **Paul Gibby**) — unstable plasma pistol
+* `516914f68` (2026-10-15 por **Paul Gibby**) — turn off huxley when sleeping
+* `21d0621bc` (2026-10-15 por **Paul Gibby**) — fix min to turn off when sleeping
+* `39bac320f` (2026-10-15 por **Paul Gibby**) — fix boosting in the min mirror
+* `6d576aa37` (2026-10-15 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `d4a4d6ce9` (2026-10-15 por **Paul Gibby**) — incite aggression and resolve
+* `fedcdacd2` (2026-10-15 por **PvtVoid**) — Merge branch 'main' of https://github.com/Talishar/Talishar
+* `3ed566305` (2026-10-15 por **PvtVoid**) — Fix bot skipping and tapping bows
+* `58c593a51` (2026-10-15 por **Paul Gibby**) — make AI always take bloodrot damage
+* `a485cc979` (2026-10-15 por **PvtVoid**) — Couple of minor php performance improvements
+* `98cf1eb72` (2026-10-15 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `c6bd1b630` (2026-10-15 por **Paul Gibby**) — refactor plasma purifier
+* `ab1e90e24` (2026-10-15 por **PvtVoid**) — Merge branch 'main' of https://github.com/Talishar/Talishar
+* `2fb0aa4a4` (2026-10-15 por **Paul Gibby**) — fix twin drive double boosting half-missing
+* `dc129ce5c` (2026-10-15 por **Paul Gibby**) — fix horrors of the past and knnife through
+* `25dd6d7cf` (2026-10-15 por **Paul Gibby**) — fix bios update applying to the wrong attack
+* `1e1d1fa5a` (2026-10-15 por **Paul Gibby**) — only apply bootlegger bust up buff to itself
+* `588a9bb93` (2026-10-15 por **PvtVoid**) — Merge branch 'main' of https://github.com/Talishar/Talishar
+* `3d21594d7` (2026-10-15 por **PvtVoid**) — Add logs to Floating Dojo if the cards were put on top or bottom
+* `6bdb4125b` (2026-10-15 por **Paul Gibby**) — couriers
+* `0688a065a` (2026-10-15 por **Paul Gibby**) — add the back alleys (and refactor back alley breakline)
+* `9454e9f0e` (2026-10-15 por **Paul Gibby**) — incubator implanter and max tension shot
+* `cc7a4e618` (2026-10-15 por **Paul Gibby**) — don't allow loading uncoded promos
+* `5c43adcb6` (2026-10-15 por **Paul Gibby**) — don't let people attack with windups at instant speed
+* `7dacc33f0` (2026-10-15 por **Paul Gibby**) — fix remorseless applying to the wrong attack
+* `6a3aa4087` (2026-10-15 por **Paul Gibby**) — apply extinction level event to frailty and exertion
+* `718fdeeb6` (2026-10-14 por **Paul Gibby**) — curative ceremony
+* `fbb14990e` (2026-10-14 por **Paul Gibby**) — rework boost to follow through the attack queue
+* `1446b043d` (2026-10-14 por **Paul Gibby**) — fix ability for modal attacks to be played at instant speed
+* `6078860e4` (2026-10-14 por **Paul Gibby**) — fix remorseless applying to the wrong player
+* `1305b1633` (2026-10-14 por **Paul Gibby**) — exertion bloom
+* `571869096` (2026-10-14 por **Paul Gibby**) — add bootlegger bust up
+* `a9f0828cf` (2026-10-14 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `ee46cc5ad` (2026-10-14 por **Paul Gibby**) — fix dagger targeting
+* `a507dd22c` (2026-10-14 por **PvtVoid**) — Merge branch 'main' of https://github.com/Talishar/Talishar
+* `235bfb8de` (2026-10-14 por **PvtVoid**) — Fix log typos
+* `d16b5368a` (2026-10-14 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Talishar/Talishar into main
+* `51bc929a6` (2026-10-14 por **Paul Gibby**) — madness spiral
+* `82ff7b710` (2026-10-14 por **PvtVoid**) — Veil icon
+* `101425b85` (2026-10-14 por **Paul Gibby**) — remove the loaded banished arrow for a-01
+* `06015eed7` (2026-10-14 por **Paul Gibby**) — make premedidate remove itself after resolving the onhit
+* `108729d8e` (2026-10-14 por **Paul Gibby**) — better fix for backspin thrust in the defend step
+* `e0322bc08` (2026-10-14 por **Paul Gibby**) — revert change
+* `9bb10eda6` (2026-10-14 por **Paul Gibby**) — fix infiltrate and open the gates
+* `7c3ea3bb2` (2026-10-14 por **Paul Gibby**) — fix activated attacks during the defense step
+* `540fb32b2` (2026-10-14 por **Paul Gibby**) — fix warnings
+* `c582282fc` (2026-10-14 por **Paul Gibby**) — fix a_01 in the generated dictionaries
+* `b424df6b8` (2026-10-14 por **Paul Gibby**) — fix vyle and sandscour greatbow
+* `a4706b685` (2026-10-14 por **Paul Gibby**) — don't check action points when setting the attack target
+* `d9c22e029` (2026-10-14 por **Paul Gibby**) — extinction level event
+* `7c609854f` (2026-10-14 por **Paul Gibby**) — fix remorseless falling off
+* `d4543500c` (2026-10-14 por **Paul Gibby**) — refactor premeditate
+* `431920b43` (2026-10-14 por **Paul Gibby**) — fix warcry of bellona with attack queue
+* `59dfa2465` (2026-10-14 por **Paul Gibby**) — refactor remorseless
+* `82d18cd5b` (2026-10-14 por **Paul Gibby**) — mark outbreak as unreleased
+* `9d152295c` (2026-10-14 por **Paul Gibby**) — align alpha 01 with fabrary naming convention
+* `cd98eff36` (2026-10-14 por **Paul Gibby**) — add OBK draft weapons
+* `9ee528a6b` (2026-10-14 por **Paul Gibby**) — Merge pull request #1433 from Talishar/huxley
+* `033b64832` (2026-10-14 por **Paul Gibby**) — Reapply "Huxley"
+* `236712faa` (2026-10-14 por **Paul Gibby**) — Merge branch 'main' into huxley
+* `f429b69d7` (2026-10-14 por **Paul Gibby**) — don't handle dreacts with the attack queue
+* `8085f5e21` (2026-10-14 por **Paul Gibby**) — Merge pull request #1432 from Talishar/revert-1431-huxley
+* `12c8e9a9c` (2026-10-14 por **Paul Gibby**) — Revert "Huxley"
+* `211ee217c` (2026-10-14 por **Paul Gibby**) — Merge pull request #1431 from Talishar/huxley
+* `8f3783db5` (2026-10-14 por **Paul Gibby**) — add huxley
+* `e63a6ee0c` (2026-10-14 por **Paul Gibby**) — Merge branch 'main' into huxley
+* `c9fa42ad8` (2026-10-14 por **Paul Gibby**) — remove hard-coded stats
+* `4ebd3d36c` (2026-10-14 por **Paul Gibby**) — Merge branch 'main' into huxley
+* `dcadc6d75` (2026-10-14 por **Paul Gibby**) — OBK generated pull
+* `b18e2ee9c` (2026-10-14 por **Paul Gibby**) — start work on huxley
+* `ebd1ab0b1` (2026-10-13 por **Paul Gibby**) — fix veil checking
+* `b35b81a61` (2026-10-13 por **Paul Gibby**) — Adding the OBK heroes (other than huxley)
+* `1f8450dc5` (2026-10-13 por **PvtVoid**) — Fix damage threatened + sense weakness
+* `acbd317d0` (2026-10-13 por **PvtVoid**) — Add gems to Fealty and Scuttle Toes
+* `59d6ae452` (2026-10-13 por **PvtVoid**) — Update Gauntlet of Sword context
+* `22a6c44b6` (2026-10-12 por **Paul Gibby**) — don't let art of the dragon scale blow up compass
+* `26f0f6d8a` (2026-10-12 por **Paul Gibby**) — update context message for gauntlet of sword and sorcery trigger
+* `1ad866a4c` (2026-10-11 por **Paul Gibby**) — refactor grandeur of valahai
+* `36b9cf90c` (2026-10-11 por **Paul Gibby**) — fix melded consign not going to graveyard
+* `15f5eac51` (2026-10-11 por **Paul Gibby**) — fix issue
+* `7577e0784` (2026-10-11 por **Paul Gibby**) — remove incorrect alt art for flourish blue
+* `531892350` (2026-10-11 por **Paul Gibby**) — refactor double trouble
+* `0d16e6871` (2026-10-09 por **PvtVoid**) — All to click pass to pay 0 on Blizzard
+* `410519c87` (2026-10-09 por **Paul Gibby**) — fix clash of bravado destroying own aura
+* `8fc1218f0` (2026-10-09 por **Paul Gibby**) — update viziertronic to use DrawAndPutBack
+* `04788b5d7` (2026-10-09 por **Paul Gibby**) — fix DrawAndPutBack with new hand automation
+* `653047655` (2026-10-09 por **PvtVoid**) — Fix companion "C" showing as "Char" for display in mastery main page
+* `0be3fb4b4` (2026-10-08 por **Paul Gibby**) — refactor boulder trap
+* `38e5ab7e6` (2026-10-08 por **Paul Gibby**) — refactor under the trap door
+* `b4b497b82` (2026-10-08 por **PvtVoid**) — Sink Below Alt Art
+* `fc16434b4` (2026-10-08 por **OotTheMonk**) — Revert "Merge pull request #1428 from Talishar/Game-log-in-memory"
+* `cfcc210ea` (2026-10-08 por **OotTheMonk**) — Revert "More aggressive log truncation"
+* `4225a95dc` (2026-10-08 por **Paul Gibby**) — Revert "Store undo snapshots in memory"
+* `7829292ba` (2026-10-08 por **OotTheMonk**) — More aggressive log truncation
+* `289b5a2e3` (2026-10-08 por **OotTheMonk**) — Store undo snapshots in memory
+* `87c3755b9` (2026-10-07 por **Paul Gibby**) — fix prolonged illness tracking multiple diseases
+
+</details>
+
+<details>
+<summary><b>Arquivos principais alterados upstream</b></summary>
+
+- `AI/BotCardFacts.php`
+- `AI/BotDefense.php`
+- `AI/BotLogic.php`
+- `AI/BotModel.php`
+- `AI/EncounterAI.php`
+- `AI/PlayerMacros.php`
+- `APIs/APIParseGamefile.php`
+- `APIs/AddFavoriteDeck.php`
+- `APIs/BlockReports.php`
+- `APIs/BlockedUsersAPI.php`
+- `APIs/ChooseFirstPlayer.php`
+- `APIs/CreateGame.php`
+- `APIs/CreatePuzzleGame.php`
+- `APIs/CreateReplayGame.php`
+- `APIs/CreateSharedReplayGame.php`
+- `APIs/CreateSnapshotGame.php`
+- `APIs/DeleteDeckAPI.php`
+- `APIs/DeletePlayerReport.php`
+- `APIs/FindMatch.php`
+- `APIs/GetDailyPuzzle.php`
+- *(e mais 258 arquivos...)*
+
+</details>
+
+#### Talishar Frontend
+- **Transição de Versão**: `ffc19dd90` (2026-10-07) ➔ `babc0b297` (2026-11-18)
+- **Novos commits incorporados**: 320
+- **Ações automáticas executadas**: Código upstream atualizado via fast-forward, Templates customizados reaplicados, Frontend Vite recompilado
+
+<details>
+<summary><b>Clique para ver a lista de commits incorporados</b></summary>
+
+* `babc0b2` (2026-11-18 por **PvtVoid**) — Merge pull request #910 from Pgibby8/main
+* `33eb301` (2026-11-17 por **Paul Gibby**) — convert backend counter numbers to ints
+* `739cb9a` (2026-11-17 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Pgibby8/Talishar-FE into main
+* `9576355` (2026-11-17 por **PvtVoid**) — Add a disable effect arrival setting
+* `8dc9cfc` (2026-11-17 por **PvtVoid**) — Few minors updates to FE
+* `3ac9ba6` (2026-11-17 por **PvtVoid**) — Add lots of missing translations to the website
+* `d8e9710` (2026-11-17 por **PvtVoid**) — Double-click guards
+* `fac72b2` (2026-11-17 por **PvtVoid**) — Fix some error toasts
+* `8b04f68` (2026-11-17 por **PvtVoid**) — Fix inventory pop up not getting foreign cards images
+* `06dfd9c` (2026-11-17 por **PvtVoid**) — Clean-up
+* `5642b36` (2026-11-17 por **PvtVoid**) — Mod buttons can’t be clicked twice
+* `7de258f` (2026-11-17 por **PvtVoid**) — No more /playmats/undefined.webp request
+* `d55699d` (2026-11-17 por **PvtVoid**) — Fix lobby toast messages not appearing
+* `1cb3dbe` (2026-11-16 por **PvtVoid**) — Update snapshot starting game logic and copy style
+* `408fd37` (2026-11-16 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Pgibby8/Talishar-FE into main
+* `52be3ab` (2026-11-16 por **PvtVoid**) — Make player report privates
+* `78e0074` (2026-11-15 por **Evgeny**) — Draw equipment and weapon values as the card's printed corner
+* `1ca2ba6` (2026-11-15 por **Evgeny**) — Show block and attack chips on mobile equipment and weapons
+* `355272e` (2026-11-15 por **PvtVoid**) — Update sortPopupCards.ts
+* `51671f4` (2026-11-15 por **PvtVoid**) — Show card name instead of slug in My Decks
+* `158c4c3` (2026-11-14 por **Evgeny**) — Mock the find-match hooks in the Quick Join loading test
+* `fcb217a` (2026-11-14 por **Evgeny**) — Give match history its own tab next to Replays
+* `0720f6b` (2026-11-14 por **PvtVoid**) — Update Quick Join panel queue section style and placement
+* `009a77e` (2026-11-14 por **PvtVoid**) — Another update to the queue
+* `10b2b65` (2026-11-14 por **Paul Gibby**) — Merge branch 'Talishar:main' into main
+* `8431915` (2026-11-14 por **PvtVoid**) — Some queue updates
+* `ee21463` (2026-11-14 por **PvtVoid**) — Add queue and rework create games
+* `7adac60` (2026-11-14 por **Evgeny**) — Show only the date in match history rows
+* `9ca21cc` (2026-11-14 por **Evgeny**) — Show the last 20 matches on the profile page
+* `407ee5e` (2026-11-14 por **PvtVoid**) — Prevent sending double results at end game and ask for undo after game is done
+* `0d2bf1c` (2026-11-14 por **PvtVoid**) — Preconnect hints and stale build reload
+* `7e6b285` (2026-11-13 por **Evgeny**) — Remove the Eye of Ophidia hit preview
+* `37c7fbf` (2026-11-13 por **PvtVoid**) — Add accessibility aria-label
+* `250116f` (2026-11-13 por **PvtVoid**) — Clean-up unused imports in the FE
+* `008069c` (2026-11-12 por **PvtVoid**) — Merge branch 'main' of https://github.com/Talishar/Talishar-FE
+* `ae76f9f` (2026-11-12 por **PvtVoid**) — Show double arsenal when someone has new horizon like on playmat
+* `10126c0` (2026-11-12 por **PvtVoid**) — Show double arsenal when someone has new horizon like on playmat
+* `b472424` (2026-11-12 por **Evgeny**) — Show the Eye of Ophidia preview only while hovering or holding it
+* `0430892` (2026-11-11 por **PvtVoid**) — Merge pull request #904 from Blighting/feat/eye-of-ophidia
+* `4ab4ca4` (2026-11-11 por **Evgeny**) — Rename the hit preview eye to Eye of Ophidia and shorten its tooltip
+* `6346c0e` (2026-11-11 por **PvtVoid**) — Don't show numbers on auras that are equal
+* `25f1d99` (2026-11-11 por **PvtVoid**) — Merge pull request #903 from Blighting/fix/eye-hover-jump
+* `afb4c40` (2026-11-11 por **Evgeny**) — Keep the hit preview eye in place on hover
+* `1f75c17` (2026-11-11 por **PvtVoid**) — Merge pull request #902 from Blighting/feat/hit-preview-eye
+* `41ce35e` (2026-11-11 por **Evgeny**) — Add the hit preview eye
+* `31788d7` (2026-11-11 por **PvtVoid**) — Update cards created tab in stats
+* `4132534` (2026-11-11 por **PvtVoid**) — Update EffectArrivals.tsx
+* `fcc6bd7` (2026-11-11 por **PvtVoid**) — Improve mobile animation on EffectArrival
+* `8ab0147` (2026-11-10 por **PvtVoid**) — Keep last 3 games saved and compressed for user to replay/save them later
+* `29c936e` (2026-11-10 por **PvtVoid**) — Fix some icons in replay page
+* `8630309` (2026-11-10 por **PvtVoid**) — Fix button on mobile going yellow on hover after being turned on/off
+* `3402167` (2026-11-10 por **PvtVoid**) — Update EffectArrivals.tsx
+* `e225258` (2026-11-10 por **PvtVoid**) — Try to prevent double pass on lag
+* `bf5cd92` (2026-11-10 por **PvtVoid**) — Update GameLogMessages.tsx
+* `adf2150` (2026-11-10 por **PvtVoid**) — Log damage prevented by Frailty
+* `a38753a` (2026-11-10 por **PvtVoid**) — Turn of effect arrivals on mobile with the settings to reduce motion
+* `0c08810` (2026-11-10 por **PvtVoid**) — Add animation on mobile for effects being played
+* `c6fa952` (2026-11-10 por **PvtVoid**) — Fanned hand by default
+* `e27ccb3` (2026-11-10 por **Eugene**) — Turn the fanned hand on by default on PC with a one-time tip (#888)
+* `0994e73` (2026-11-10 por **Eugene**) — Put HP left of PASS in phone portrait and show the inactivity warning above the fanned hand (#900)
+* `83a0f7f` (2026-11-10 por **PvtVoid**) — Allow users to change deck in a rematch
+* `6100c9d` (2026-11-10 por **Eugene**) — Revert "Update GridBoard.module.css" (#901)
+* `972669e` (2026-11-10 por **PvtVoid**) — Update GridBoard.module.css
+* `e953d58` (2026-11-10 por **PvtVoid**) — Update "offer a draw option"
+* `ec0e2ab` (2026-11-10 por **PvtVoid**) — Add disease stats
+* `9605421` (2026-11-09 por **Evgeny**) — Pad the effect icons inside the board cells
+* `91728c1` (2026-11-09 por **Evgeny**) — Compact phone portrait layout with the fanned hand
+* `4132438` (2026-11-08 por **Paul Gibby**) — fix branch of the database
+* `9b821c0` (2026-11-07 por **Paul Gibby**) — Merge branch 'main' into main
+* `e2f5d37` (2026-11-07 por **Paul Gibby**) — fix branch of the database
+* `834888d` (2026-11-07 por **Paul Gibby**) — update cardlist (#897)
+* `7980a5b` (2026-11-07 por **Paul Gibby**) — update cardlist
+* `4835f74` (2026-11-04 por **PvtVoid**) — Update robots.txt and sitemap.xml
+* `04f6268` (2026-11-04 por **PvtVoid**) — Remove spectating requirements
+* `e88b760` (2026-11-04 por **PvtVoid**) — Use /spectate/ for spectating games
+* `50ea70b` (2026-11-04 por **PvtVoid**) — Start RKO image from the left instead of center
+* `fbeac92` (2026-11-04 por **PvtVoid**) — /spectate
+* `29852c1` (2026-11-04 por **PvtVoid**) — Add notes to replays and snapshots
+* `7b19cdb` (2026-11-04 por **PvtVoid**) — Update GameHealth
+* `f21890f` (2026-11-04 por **PvtVoid**) — Update PlayerReports.tsx
+* `ff94496` (2026-11-04 por **PvtVoid**) — Merge pull request #896 from Blighting/fix/fan-landscape-spectator-name
+* `651dda5` (2026-11-04 por **PvtVoid**) — New options: disable shortcut + Hide Log Noise and browser notifications when away (opt-in)
+* `7bd0634` (2026-11-04 por **Evgeny**) — Fix the spectator's top name position in fanned hand landscape
+* `b265ebd` (2026-11-04 por **PvtVoid**) — Volume and Sounds settings
+* `47fd3fb` (2026-11-04 por **PvtVoid**) — Fix playmat showing when accessibility option is on
+* `d96072c` (2026-11-04 por **PvtVoid**) — More accessibility setting options
+* `1e3f691` (2026-11-03 por **PvtVoid**) — Changes to frontpage, remove ads, language selector update and sign in out of the menu
+* `7d2dc49` (2026-11-03 por **PvtVoid**) — Merge pull request #895 from Pgibby8/main
+* `9aa28dc` (2026-11-03 por **Paul Gibby**) — add gems to guardians
+* `d6a9c56` (2026-11-03 por **PvtVoid**) — Collapse ad slots when unfilled
+* `48aea41` (2026-11-03 por **PvtVoid**) — Merge pull request #894 from Blighting/feat/fan-landscape-opp-hand-right
+* `5ab4a53` (2026-11-03 por **Evgeny**) — Move the opponent's hand right of their arsenal and draw effects over names in phone landscape
+* `350c476` (2026-11-03 por **PvtVoid**) — Clear some border-radius and update game description heroes choices based on format
+* `bb74a32` (2026-11-03 por **PvtVoid**) — Remove all useless puzzle code
+* `891d636` (2026-11-03 por **PvtVoid**) — More mastery frame/border update
+* `e0e0030` (2026-11-03 por **PvtVoid**) — Center sword and health icons
+* `023f935` (2026-11-03 por **PvtVoid**) — Color picker accessibility setting
+* `b0713d1` (2026-11-02 por **PvtVoid**) — Update mastery digit on mobile
+* `cc9793f` (2026-11-02 por **PvtVoid**) — Add mastery level digit to portraits/player names
+* `b2c8f8e` (2026-11-02 por **PvtVoid**) — Refactor for backend
+* `e11a3f9` (2026-11-02 por **PvtVoid**) — Update translation.json
+* `b07e08c` (2026-11-02 por **PvtVoid**) — GameHealthReport
+* `c290fd1` (2026-11-02 por **PvtVoid**) — Another gamelist small visual issue
+* `53835f9` (2026-11-02 por **PvtVoid**) — Update PassTurnDisplay.tsx
+* `620d25a` (2026-11-02 por **PvtVoid**) — Remove hardcoded ootthemonk for bazaar
+* `687ba12` (2026-11-02 por **PvtVoid**) — Update index.tsx
+* `259f88f` (2026-11-02 por **PvtVoid**) — Fix inProgressGame visual issue
+* `64adb46` (2026-11-02 por **PvtVoid**) — Update piles condition if 1 pile
+* `fe5a895` (2026-11-02 por **PvtVoid**) — Update gameFilter and health icon removed
+* `c353a1a` (2026-11-02 por **PvtVoid**) — Fix minor visual bug when deleting the selected favorite deck in QuickJoin
+* `3f48c8a` (2026-11-02 por **PvtVoid**) — Fix Min/Mad mastery + update spectator list with filters, turn and life
+* `de07e31` (2026-11-02 por **PvtVoid**) — Standardize and carry more information about card in the player prompt for easier recognizing which one to choose
+* `3af81b5` (2026-11-02 por **PvtVoid**) — Add Graven Call in discard a gem
+* `3aa03cf` (2026-11-02 por **PvtVoid**) — Remove subtype highlights for allies, now with piles it's redundant
+* `cd13bae` (2026-11-02 por **PvtVoid**) — Update zones with quick switch to banish and better sorting to replicate IRL zones
+* `3d5c67a` (2026-11-02 por **PvtVoid**) — Merge branch 'main' of https://github.com/Talishar/Talishar-FE
+* `1a5cb77` (2026-11-02 por **PvtVoid**) — Update ManualPanel style
+* `06dfc88` (2026-11-02 por **PvtVoid**) — Merge pull request #893 from Pgibby8/main
+* `d362624` (2026-11-01 por **Paul Gibby**) — Merge branch 'Talishar:main' into main
+* `8887b90` (2026-11-01 por **Paul Gibby**) — add mortimer precon
+* `7e549de` (2026-11-02 por **PvtVoid**) — Add "Hide hand from friends" settings and an "open hand" option for private games
+* `7a7c924` (2026-11-02 por **PvtVoid**) — Allow users to remove one blocking card at a time
+* `bb5ba34` (2026-11-02 por **PvtVoid**) — Add a "Offer Draw" button for stalemate or "Claim Draw" if someone disconnected
+* `28b3403` (2026-11-01 por **PvtVoid**) — Allow sorting on the mod page and fix css a bit
+* `41ec5cc` (2026-11-01 por **PvtVoid**) — Improve moderation window for reports and warnings indicator
+* `62890ba` (2026-11-01 por **PvtVoid**) — Try to improve puzzles solver logic
+* `3d82ddb` (2026-11-01 por **PvtVoid**) — Some mastery updates
+* `8b2fc2c` (2026-11-01 por **PvtVoid**) — Update LoadReplay.tsx
+* `4ea2d69` (2026-11-01 por **PvtVoid**) — Remove Replays beta disclaimer
+* `669029e` (2026-11-01 por **PvtVoid**) — Update Replay/Mastery pages + remove ads rails
+* `e0027da` (2026-11-01 por **PvtVoid**) — Fixx issue with ads and typing in chat
+* `51337c0` (2026-10-31 por **Eugene**) — Fix the phone lobby not scrolling for EU players without a stuck pop-up on old browsers (#892)
+* `81bfcd8` (2026-10-30 por **PvtVoid**) — Revert "Fix the phone lobby not scrolling for EU players (#891)"
+* `e2ec137` (2026-10-30 por **PvtVoid**) — Last fix for shared replays
+* `4567cac` (2026-10-30 por **PvtVoid**) — Update shared.ts
+* `4a1843e` (2026-10-30 por **PvtVoid**) — Fix shared replay image
+* `d819fe7` (2026-10-30 por **PvtVoid**) — Show friend name properly in featured match
+* `bd8c960` (2026-10-30 por **PvtVoid**) — Try to make the replay shared link interesting
+* `3adc9b8` (2026-10-30 por **PvtVoid**) — Update border color to orange
+* `fbd028c` (2026-10-30 por **Eugene**) — Fix the phone lobby not scrolling for EU players (#891)
+* `202f1c5` (2026-10-30 por **PvtVoid**) — Performance Lobby + Deck.tsx
+* `e0fb235` (2026-10-30 por **PvtVoid**) — Frontend performance improvements
+* `73221e6` (2026-10-29 por **PvtVoid**) — Update end game summary
+* `3eb6b4c` (2026-10-29 por **Eugene**) — Add an auto landscape setting for mobile (#890)
+* `9e83b00` (2026-10-29 por **PvtVoid**) — Update RightColumn.module.css
+* `9a6b5e2` (2026-10-29 por **Paul Gibby**) — Merge branch 'Talishar:main' into main
+* `1c3095e` (2026-10-29 por **Paul Gibby**) — Add cardback for WeTakeCandy team (#889)
+* `8cf3211` (2026-10-29 por **Paul Gibby**) — add WeTakeCandyTeam
+* `b487d10` (2026-10-29 por **Paul Gibby**) — Merge branch 'Talishar:main' into main
+* `4a89b5f` (2026-10-29 por **PvtVoid**) — Update useStackedZone.ts
+* `a8006e5` (2026-10-29 por **PvtVoid**) — Update counters style, remove yellow buttons and fix drag + hover
+* `7fef18b` (2026-10-29 por **PvtVoid**) — Show scrollbar on matchups in lobby if there is one
+* `8deb828` (2026-10-29 por **Eugene**) — Stop continuing tokens past the hero in phone fanned landscape (#887)
+* `8795a21` (2026-10-29 por **Eugene**) — Start tokens at the hero and continue them to PASS in phone fanned landscape (#883)
+* `b8c8ba5` (2026-10-29 por **Eugene**) — Put the end-game hero mastery on one line in phone landscape (#886)
+* `3714339` (2026-10-29 por **Eugene**) — Switch phone landscape matchups to 2 columns when names don't fit (#885)
+* `9682f5b` (2026-10-29 por **PvtVoid**) — Merge pull request #884 from Blighting/feat/landscape-menu-snackbar
+* `dc5ec41` (2026-10-29 por **Evgeny**) — Show quick join errors as a toast in mobile landscape
+* `e4e0e1f` (2026-10-28 por **PvtVoid**) — Add implicit value toggle (for ally damage for example)
+* `0a8b453` (2026-10-28 por **PvtVoid**) — Match mobile and desktop chat colors
+* `0c4132c` (2026-10-28 por **PvtVoid**) — Make sorting by default a setting
+* `02162dd` (2026-10-28 por **Eugene**) — Put your bottom row flush with the screen bottom in phone fanned landscape (#882)
+* `971f6b2` (2026-10-28 por **Eugene**) — Open the mobile chat at the newest messages (#881)
+* `fc6ec49` (2026-10-28 por **Eugene**) — Keep the opponent's hand off their arsenal and even out the phone landscape board (#880)
+* `e9d7d2c` (2026-10-27 por **Eugene**) — Stop Chrome's Touch to Search pop-up in phone fanned landscape (#879)
+* `cc7de96` (2026-10-27 por **Evgeny**) — Even out the combat chain spacing in phone fanned landscape
+* `7cd84f0` (2026-10-26 por **PvtVoid**) — Bash and Blood CB
+* `8ec4ae9` (2026-10-26 por **PvtVoid**) — Improve clarity on why you can't spectate
+* `8d9b1c7` (2026-10-26 por **Eugene**) — Use the PC layout when Edge reports a mouse as touch (#877)
+* `e835569` (2026-10-26 por **Paul Gibby**) — Merge branch 'main' of https://github.com/Pgibby8/Talishar-FE into main
+* `b0c624c` (2026-10-26 por **PvtVoid**) — Zone sorted by default
+* `90e54d1` (2026-10-25 por **Eugene**) — Add a setting to force the phone or tablet landscape layout (#875)
+* `fe21a13` (2026-10-25 por **Evgeny**) — Open the end-game summary where the show statistics button was
+* `887e052` (2026-10-25 por **Evgeny**) — Keep the end-game show statistics button where the hide button was
+* `8d84056` (2026-10-25 por **Eugene**) — Skip the fanned hand's pitch hover while the opponent pays (#872)
+* `7ccbeb3` (2026-10-25 por **Evgeny**) — Skip auto-fullscreen when the screen is taller than wide
+* `5a36720` (2026-10-25 por **Evgeny**) — Keep the fanned hand in replays and for spectators
+* `cd2fe27` (2026-10-24 por **PvtVoid**) — Normalize key touch
+* `c754645` (2026-10-24 por **PvtVoid**) — Update some views and sizes on the frontend
+* `a08620b` (2026-10-24 por **PvtVoid**) — Fix card portal going off screen sometimes
+* `ed089b8` (2026-10-23 por **PvtVoid**) — Lock spectating behind some requirements
+* `ebfdb47` (2026-10-23 por **PvtVoid**) — Merge pull request #869 from Blighting/feat/fan-landscape-small-event-cards
+* `4c48f40` (2026-10-23 por **Evgeny**) — Shrink the phone landscape movement pop-up label
+* `208f9aa` (2026-10-23 por **Evgeny**) — Tighten the padding around phone landscape movement pop-ups
+* `ccf9ce7` (2026-10-23 por **Evgeny**) — Make reveal, discard, banish and soul pop-ups equipment-sized in phone landscape
+* `982081e` (2026-10-23 por **PvtVoid**) — Merge pull request #868 from Blighting/feat/fanned-hand-mobile-default
+* `70e0347` (2026-10-23 por **Evgeny**) — Turn the fanned hand on by default on mobile
+* `0cabebe` (2026-10-23 por **PvtVoid**) — Merge pull request #867 from Blighting/feat/landscape-tip
+* `4ef5a75` (2026-10-23 por **Evgeny**) — Show a one-time landscape layout tip on mobile
+* `28038ab` (2026-10-23 por **Eugene**) — Keep the lobby and menus clear of the camera in fullscreen landscape (#866)
+* `ed8ef58` (2026-10-23 por **Eugene**) — Show your own name in phone landscape with the fanned hand (#865)
+* `9448915` (2026-10-23 por **Eugene**) — Split the fanned hand setting into separate mobile and PC toggles (#864)
+* `d41d8dc` (2026-10-23 por **Eugene**) — Add a Landscape item to the in-game phone menu (#863)
+* `1ee5422` (2026-10-22 por **PvtVoid**) — Allow mods to delete wrong reports
+* `8d495c1` (2026-10-22 por **Eugene**) — Keep the camera cutout strip black in phone landscape with the fanned hand (#862)
+* `2c2a4df` (2026-10-22 por **Eugene**) — Show bigger cards and a one-row header in pile windows on phones in landscape (#861)
+* `e4230bf` (2026-10-22 por **PvtVoid**) — Update DeckPeekCard.tsx
+* `20c40a3` (2026-10-22 por **Eugene**) — Fill the gray gaps around the board on phones with the playmats (#860)
+* `96ad9d1` (2026-10-21 por **Eugene**) — Add a Mute sounds checkbox to the replay panel (#859)
+* `44a55c0` (2026-10-21 por **Eugene**) — Match the phone landscape chain padding, hide the hand under pile windows, slim PASS and HP and skip auto-fullscreen on iPhone and iPad (#858)
+* `b269dc7` (2026-10-20 por **Paul Gibby**) — Merge branch 'Talishar:main' into main
+* `a1aee77` (2026-10-20 por **PvtVoid**) — Update ConfirmModal.module.css
+* `f2cd013` (2026-10-20 por **PvtVoid**) — Add block users moderation tool + Decline chat after acception
+* `78501cb` (2026-10-20 por **Eugene**) — Calm the PC fanned hand on fast sweeps and put its toggle first in Interface settings (#857)
+* `1fca278` (2026-10-19 por **PvtVoid**) — Merge pull request #856 from Blighting/feat/fan-hand-smooth-scrub
+* `bfe68f5` (2026-10-19 por **Evgeny**) — Spread the PC fanned hand around the hovered card and slow down card switches
+* `fda5c2d` (2026-10-19 por **PvtVoid**) — Add to profile the 1 number when having an invite
+* `3c1386f` (2026-10-19 por **PvtVoid**) — Merge pull request #855 from Blighting/fix/fan-fullscreen-stale-height
+* `789e9b0` (2026-10-19 por **Evgeny**) — Keep the phone landscape board on screen when Chrome reports a stale viewport height
+* `0b7f38d` (2026-10-19 por **PvtVoid**) — Merge pull request #854 from Blighting/feat/tablet-pc-hand
+* `fc5e3a6` (2026-10-18 por **Evgeny**) — Use the PC fanned hand instead of the docked hand on tablets and foldables
+* `e9abe82` (2026-10-18 por **Evgeny**) — Let tablet deck and equipment fill the height again and keep foldables at 1.2 times the board card
+* `46391e6` (2026-10-18 por **Eugene**) — Fill tablet screens with the fanned-hand landscape board (#853)
+* `b9961ff` (2026-10-18 por **Eugene**) — Keep the phone landscape board still when the chat keyboard opens (#852)
+* `6ab8506` (2026-10-18 por **Eugene**) — Pause a hidden spectator tab's game stream after 10 seconds (#851)
+* `441ba55` (2026-10-17 por **Eugene**) — Show the card preview on right-click in the PC fanned hand instead of rotating (#850)
+* `95a5b5e` (2026-10-17 por **Eugene**) — Start the phone landscape chain just above your hero row (#849)
+* `fdbc7a0` (2026-10-17 por **Eugene**) — Even out the chain's visible top and bottom gaps and lift your arsenal off the screen edge (#848)
+* `7b54792` (2026-10-17 por **Eugene**) — Compact the phone landscape end-game stats and show your full arsenal card (#847)
+* `622a28a` (2026-10-17 por **Eugene**) — Make the phone landscape board symmetric and tidy the chain and end-game toggles (#845)
+* `db539b5` (2026-10-17 por **Paul Gibby**) — possibly fix rejected opts (#846)
+* `ce88563` (2026-10-17 por **Paul Gibby**) — allow for spacebar trigger ordering submission
+* `7d58b0f` (2026-10-17 por **Paul Gibby**) — possibly fix rejected opts
+* `295c5f6` (2026-10-17 por **Eugene**) — Show the Settings menu as a bigger window on phones in landscape (#844)
+* `8955fa6` (2026-10-17 por **Evgeny**) — Fit the Settings menu on phones in landscape
+* `281c3ae` (2026-10-17 por **PvtVoid**) — Merge pull request #842 from Blighting/feat/lobby-landscape-hero-panel
+* `aba3c37` (2026-10-17 por **Evgeny**) — Fit the end-game summary on phones in landscape
+* `cf88955` (2026-10-17 por **PvtVoid**) — Update useAdScript.ts
+* `25bc006` (2026-10-17 por **PvtVoid**) — Fix opt
+* `7d56608` (2026-10-16 por **Evgeny**) — Keep the fanned hand open when tapping the WAIT box in landscape
+* `f8c46e1` (2026-10-16 por **Evgeny**) — Fit the home game list and create panel on phones in landscape
+* `e492390` (2026-10-16 por **Evgeny**) — Show the rust counter ad full screen on phones in landscape
+* `122764f` (2026-10-16 por **Evgeny**) — Match the fanned hand's hover lift and re-layout to Legends of Runeterra
+* `ccaf2f2` (2026-10-16 por **Evgeny**) — Slow the fanned hand animations by 40 ms
+* `7685bc8` (2026-10-16 por **Evgeny**) — Show the lobby heroes in a side panel on phones in landscape
+* `00c87e6` (2026-10-15 por **PvtVoid**) — Merge pull request #841 from Blighting/feat/lobby-taller-hero
+* `e5d1802` (2026-10-15 por **Evgeny**) — Make the lobby hero banners and their equipment taller on phones in landscape
+* `f9324d2` (2026-10-15 por **PvtVoid**) — Add heroes to the Hero List
+* `2df16ca` (2026-10-15 por **PvtVoid**) — Merge pull request #840 from Blighting/feat/lobby-phone-landscape
+* `524ee3d` (2026-10-15 por **PvtVoid**) — Merge pull request #839 from Blighting/feat/fan-landscape-prompt-on-top
+* `db04e62` (2026-10-15 por **Evgeny**) — Fit the pre-game lobby on phones in landscape
+* `d1821ec` (2026-10-15 por **Evgeny**) — Show spectator names beside the rail in mobile landscape
+* `55ac217` (2026-10-15 por **Evgeny**) — Keep the chain prompt in the top bar in mobile landscape
+* `29991d3` (2026-10-15 por **PvtVoid**) — Merge branch 'main' of https://github.com/Talishar/Talishar-FE
+* `f9ae2ab` (2026-10-15 por **PvtVoid**) — Fix sorted toggle not keeping it's state when a zone is open/closed
+* `7585c3a` (2026-10-15 por **PvtVoid**) — Merge pull request #838 from Blighting/feat/fan-landscape-tap-fixes
+* `fe3b127` (2026-10-15 por **Evgeny**) — Arsenal a lone card with one tap in mobile landscape
+* `57fed81` (2026-10-15 por **Evgeny**) — Show the whole glow of blocking cards in mobile landscape
+* `d2463be` (2026-10-15 por **Evgeny**) — Go fullscreen on every tap in mobile landscape unless turned off in the menu
+* `4a3f227` (2026-10-15 por **PvtVoid**) — Merge pull request #837 from Blighting/feat/fan-landscape-solid-pass
+* `51ad015` (2026-10-15 por **Evgeny**) — Make the waiting Pass box solid like on PC in mobile landscape
+* `157f9d5` (2026-10-15 por **PvtVoid**) — Merge pull request #836 from Blighting/feat/fan-landscape-hide-hand-arrow
+* `89ecf2b` (2026-10-15 por **Evgeny**) — Match the PC gap between the attack and its blocks in mobile landscape
+* `c36c231` (2026-10-15 por **Evgeny**) — Size the opponent's hero and weapons like yours in mobile landscape
+* `fcad008` (2026-10-15 por **Evgeny**) — Put the second arsenal card on the left in mobile landscape
+* `91a5188` (2026-10-15 por **Evgeny**) — Bring back the hide-hand arrow in mobile landscape with the fanned hand
+* `e2bb40b` (2026-10-14 por **PvtVoid**) — Merge pull request #835 from Blighting/feat/fan-landscape-auto-fullscreen
+* `c4a77b8` (2026-10-14 por **Evgeny**) — Go fullscreen on the first tap in mobile landscape with the fanned hand
+* `ec7dc89` (2026-10-14 por **PvtVoid**) — Veil icon
+* `7e9b96f` (2026-10-14 por **PvtVoid**) — Don't show manual mode panel to future games while being a spectator
+* `3717b55` (2026-10-14 por **PvtVoid**) — Merge pull request #834 from Blighting/feat/fan-landscape-hand-dock
+* `89c982e` (2026-10-14 por **Evgeny**) — Keep the combat chain's prompt clear of the hand in mobile landscape
+* `4610c53` (2026-10-14 por **Evgeny**) — Dock the hand small in mobile landscape and open it big on tap
+* `f946232` (2026-10-13 por **PvtVoid**) — Merge pull request #833 from Blighting/fix/fan-meld-card-face
+* `a786302` (2026-10-13 por **Evgeny**) — Show meld cards like normal cards in the fanned hand
+* `6fb2112` (2026-10-13 por **Evgeny**) — Swap the Pass button and the HP and action points column in mobile landscape
+* `42b087c` (2026-10-13 por **PvtVoid**) — Merge pull request #831 from Blighting/fix/fan-landscape-tokens-opponent-hero
+* `b074e63` (2026-10-13 por **Evgeny**) — Size tokens like equipment and bring the opponent's hero toward the middle in mobile landscape
+* `5b8a446` (2026-10-13 por **PvtVoid**) — Merge pull request #830 from Blighting/fix/fan-landscape-flat-pass
+* `ae3c722` (2026-10-13 por **Evgeny**) — Merge remote-tracking branch 'origin/main' into fix/fan-landscape-flat-pass
+* `d3b0a37` (2026-10-13 por **Evgeny**) — Drop the potion behind the action points count in mobile landscape
+* `54fed34` (2026-10-13 por **Evgeny**) — Make the action points box match the HP boxes in mobile landscape
+* `ab271cc` (2026-10-13 por **Evgeny**) — Flatten the Pass button and shrink the action points potion in mobile landscape
+* `39afc28` (2026-10-13 por **PvtVoid**) — Merge pull request #829 from Blighting/fix/fan-landscape-bigger-hp
+* `432780d` (2026-10-13 por **Evgeny**) — Size the HP numbers to their boxes in mobile landscape
+* `1c978ed` (2026-10-13 por **PvtVoid**) — Merge pull request #828 from Blighting/fix/fan-landscape-ap-full-width
+* `e9e22bd` (2026-10-13 por **Evgeny**) — Stretch the action points counter to the full width of the HP column in mobile landscape
+* `acfd4f4` (2026-10-13 por **PvtVoid**) — Merge pull request #827 from Blighting/fix/fan-landscape-popups-and-pass
+* `20b307e` (2026-10-13 por **Evgeny**) — Line up the combat chain's power row with the attacking card in mobile landscape
+* `7693c96` (2026-10-13 por **Evgeny**) — Keep at least 4 px around effects and tokens in mobile landscape
+* `29817ae` (2026-10-13 por **Evgeny**) — Square the card icons and move effects and tokens beside the equipment in mobile landscape
+* `eeb282d` (2026-10-13 por **PvtVoid**) — Allow scrolling in tooltips
+* `741b38a` (2026-10-13 por **PvtVoid**) — Fix DFC issue on mobile
+* `d69c964` (2026-10-13 por **PvtVoid**) — Update CardListZone.tsx
+* `9b61630` (2026-10-12 por **Evgeny**) — Move the mobile landscape buttons into a left rail and rebuild the board around it
+* `9258a6e` (2026-10-12 por **Evgeny**) — Show hero-sized cards in input popups in mobile landscape
+* `7be1815` (2026-10-12 por **Evgeny**) — Round the Pass button and drop the turn widget frame in mobile landscape
+* `90645eb` (2026-10-12 por **PvtVoid**) — Merge pull request #826 from Blighting/feat/fan-landscape-hp-pass-chain
+* `3567e63` (2026-10-12 por **Evgeny**) — Move HP next to a bigger Pass and widen the combat chain in mobile landscape
+* `2e719bb` (2026-10-12 por **Evgeny**) — Lift the hovered card like Legends of Runeterra in mobile portrait and landscape
+* `ea3c097` (2026-10-12 por **Eugene**) — Polish the mobile landscape board for the fanned hand (#824)
+* `cb9e5bc` (2026-10-12 por **Eugene**) — Make mobile fanned hand taps reliable and adapt it to landscape (#823)
+* `f14e91e` (2026-10-11 por **Evgeny**) — Lift the hovered card higher and flatten the fanned hand more on mobile
+* `5253be2` (2026-10-11 por **Eugene**) — Lift the hovered card and flatten the fanned hand on mobile (#821)
+* `6a371c5` (2026-10-10 por **Evgeny**) — Shorten the mobile play pull and stop the tap flick in the fanned hand
+* `25dd962` (2026-10-10 por **Evgeny**) — Drop the mouse hover a little earlier in the fanned hand
+* `ab4913a` (2026-10-10 por **Evgeny**) — Let a picked-up fanned card be reordered on mobile
+* `4758290` (2026-10-10 por **Evgeny**) — Hover fanned hand cards by sliding a finger on mobile
+* `a43730a` (2026-10-09 por **PvtVoid**) — Merge pull request #818 from Blighting/fix/fan-unplayable-no-dim
+* `81b5062` (2026-10-09 por **Evgeny**) — Keep fanned hand cards full size in large hands
+* `a0ed179` (2026-10-09 por **Evgeny**) — Stop dimming unplayable cards in the fanned hand
+* `11739c4` (2026-10-09 por **PvtVoid**) — Merge pull request #817 from Blighting/feat/fan-hover-lor-sink
+* `a2fceef` (2026-10-09 por **PvtVoid**) — Fix companion "C" showing as "Char" for display in mastery main page
+* `e51de87` (2026-10-09 por **Evgeny**) — Shorten the fanned card sink to 0.23 s
+* `c7ce8dc` (2026-10-09 por **Evgeny**) — Sink unhovered fanned cards back like Legends of Runeterra
+* `b31f51e` (2026-10-09 por **PvtVoid**) — Merge pull request #816 from Blighting/fix/fan-rest-card-sharpness
+* `0fa908f` (2026-10-08 por **Evgeny**) — Drop the sharpen filter from resting fanned cards
+* `84a508c` (2026-10-08 por **Evgeny**) — Sharpen resting cards in the fanned hand
+* `d804b66` (2026-10-08 por **Evgeny**) — Dim unplayable cards in the fanned hand less
+* `1b89825` (2026-10-08 por **Evgeny**) — Keep resting cards in the fanned hand sharp
+* `e49d724` (2026-10-08 por **PvtVoid**) — Merge pull request #815 from Blighting/fix/fan-hover-flush-smooth
+* `7dc2537` (2026-10-08 por **Evgeny**) — Fix the fanned hand hover on phones
+* `b267d12` (2026-10-08 por **Evgeny**) — Make the fanned hand hover flush and smooth like MTG Arena
+* `a24fb26` (2026-10-08 por **PvtVoid**) — Merge pull request #814 from Blighting/feat/fan-arena-hover-drag
+* `5fd7dcf` (2026-10-08 por **Evgeny**) — Match Hearthstone's hover timing in the fanned hand
+* `e36c8a8` (2026-10-08 por **Evgeny**) — Make the fanned hand hover and drag like MTG Arena
+* `ad50f4c` (2026-10-08 por **PvtVoid**) — Merge pull request #813 from Blighting/fix/fan-hover-expand-on-pause
+* `99a2309` (2026-10-08 por **Evgeny**) — Use a test id in the rewarded panel test so the i18n lint passes
+* `04cb9b3` (2026-10-08 por **Evgeny**) — Remove the fanLayout tests
+* `b5d3ea4` (2026-10-08 por **Evgeny**) — Enlarge the hovered fanned hand card only when the pointer pauses
+
+</details>
+
+<details>
+<summary><b>Arquivos principais alterados upstream</b></summary>
+
+- `.gitignore`
+- `functions/replay/shared.ts`
+- `index.html`
+- `public/_headers`
+- `public/locales/en/translation.json`
+- `public/locales/fr/translation.json`
+- `public/locales/ja/translation.json`
+- `public/locales/zh/translation.json`
+- `public/robots.txt`
+- `public/sitemap.xml`
+- `scripts/card-generator.js`
+- `src/app/GameStateHandler.test.tsx`
+- `src/app/GameStateHandler.tsx`
+- `src/app/ParseGameState.test.ts`
+- `src/app/ParseGameState.ts`
+- `src/appConstants.ts`
+- `src/components/AdBlockingRecovery/AdBlockingRecovery.module.css`
+- `src/components/ConfirmModal/ConfirmModal.module.css`
+- `src/components/ConfirmModal/ConfirmModal.tsx`
+- `src/components/DeckLegality/DeckLegality.module.css`
+- *(e mais 365 arquivos...)*
+
+</details>
+
+
+---
 
 ### 🔄 Sincronização em 2026-10-07 22:07:14
 
@@ -84,6 +1083,21 @@ Quando o Talishar oficial atualizar:
 - *(e mais 20 arquivos...)*
 
 </details>
+
+#### 🛠️ Ações Manuais e Arquiteturais Desta Sincronização
+1. **Rebase e Limpeza de Templates**:
+   - `BACKEND_MAPPINGS`: removidos 5 templates desnecessários sem customizações (`OUTShared.php`, `GetFavoriteDecks.php`, `FormatCodes.php`, `HTTPLibraries.php`, `PlayerSettings.php`), agora utilizando diretamente as versões canônicas do upstream.
+   - `FRONTEND_MAPPINGS`: removidos `LobbyChat.tsx` e `StickyFooter.tsx`, e rebaseados `ChatBox.tsx`, `Header.tsx` e `routes.tsx` para o commit `babc0b2` com compatibilidade Vite.
+2. **Rotação Living Legend no Classic Constructed**:
+   - Decks `dash_io.json`, `kassai.json` e `spellcilio.json` foram removidos do diretório `decks/` respeitando a lista oficial de LL do upstream. Restam 6 decks canônicos 100% legais no formato CC (`boltyn`, `cindra`, `jarl`, `levia`, `mario`, `marlynn`).
+3. **Novos Heróis de Outbreak e Estratégias Dual-Class**:
+   - Implementado módulo `ai/hero_strategies/dual_class.py` com `HuxleyStrategy` (Assassin + Mechanologist), `CogwardenStrategy` (Mechanologist + Ranger) e `DualAzaleaStrategy` (Assassin + Ranger).
+   - Registrados todos os 12 heróis de Outbreak em `ai/hero_strategies/__init__.py`, elevando o `HERO_CLASS_REGISTRY` para **187 heróis**.
+4. **Propagação de Custos de Habilidade e Testes**:
+   - Corrigido `scripts/extract_ability_costs.py` para propagar custos herdados de `BaseCard` (ex: `vyle_base` -> `vyle`) e retornos ternários.
+   - Criado `tests/test_ability_costs.py` (4 testes novos), elevando a suíte para **585 testes unitários** (100% aprovados).
+
+---
 
 #### Talishar Frontend
 - **Transição de Versão**: `b84081c0e` (2026-10-06) ➔ `ffc19dd90` (2026-10-07)

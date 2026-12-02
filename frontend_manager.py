@@ -7,7 +7,7 @@ import uuid
 import socket
 from typing import Dict, Any, Optional
 
-from ai.logger import get_logger
+from ai.logger import get_logger, get_logs_dir
 
 logger = get_logger("frontend_manager")
 
@@ -15,6 +15,10 @@ BACKEND_URL = "http://localhost:8080/game"
 FRONTEND_URL = "http://localhost:3000"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PYTHON_BIN = os.path.join(BASE_DIR, "venv", "bin", "python")
+
+
+def _resolve_logs_dir() -> str:
+    return get_logs_dir(os.path.join(BASE_DIR, "logs")) if os.environ.get("FAB_LOGS_DIR") else os.path.join(BASE_DIR, "logs")
 
 def _is_port_open(port: int, host: str = "127.0.0.1", timeout: float = 0.05) -> bool:
     try:
@@ -62,19 +66,19 @@ def start_frontend() -> bool:
     if is_frontend_running(deep=False):
         return True
     try:
-        logs_dir = os.path.join(BASE_DIR, "logs")
+        logs_dir = _resolve_logs_dir()
         os.makedirs(logs_dir, exist_ok=True)
-        log_f = open(os.path.join(logs_dir, "frontend.log"), "a")
         fe_dir = os.path.join(BASE_DIR, "Talishar-FE")
         local_vite = os.path.join(fe_dir, "node_modules", ".bin", "vite")
         cmd = [local_vite, "--port", "3000", "--host"] if os.path.exists(local_vite) else ["npx", "vite", "--port", "3000", "--host"]
-        subprocess.Popen(
-            cmd,
-            cwd=fe_dir,
-            stdout=log_f,
-            stderr=log_f,
-            start_new_session=True
-        )
+        with open(os.path.join(logs_dir, "frontend.log"), "a") as log_f:
+            subprocess.Popen(
+                cmd,
+                cwd=fe_dir,
+                stdout=log_f,
+                stderr=log_f,
+                start_new_session=True
+            )
         for _ in range(40):
             time.sleep(0.5)
             if is_frontend_running(deep=False):
@@ -108,25 +112,25 @@ def _ai_watcher_loop():
                             logger.warning(f"Erro lendo p2_bot_needed.txt: {e}")
                             continue
 
-                        logs_dir = os.path.join(BASE_DIR, "logs")
+                        logs_dir = _resolve_logs_dir()
                         os.makedirs(logs_dir, exist_ok=True)
                         bot_log_path = os.path.join(logs_dir, f"Human_vs_Bot_{g_id}.log")
-                        out_f = open(bot_log_path, "a")
-                        proc = subprocess.Popen(
-                            [
-                                PYTHON_BIN,
-                                "-u",
-                                os.path.join(BASE_DIR, "bot_client.py"),
-                                "--room", str(g_id),
-                                "--deck", f"decks/{bot_deck}.json",
-                                "--role", "join",
-                                "--name", "AIMaster_Bot"
-                            ],
-                            cwd=BASE_DIR,
-                            stdout=out_f,
-                            stderr=out_f,
-                            start_new_session=True
-                        )
+                        with open(bot_log_path, "a") as out_f:
+                            proc = subprocess.Popen(
+                                [
+                                    PYTHON_BIN,
+                                    "-u",
+                                    os.path.join(BASE_DIR, "bot_client.py"),
+                                    "--room", str(g_id),
+                                    "--deck", f"decks/{bot_deck}.json",
+                                    "--role", "join",
+                                    "--name", "AIMaster_Bot"
+                                ],
+                                cwd=BASE_DIR,
+                                stdout=out_f,
+                                stderr=out_f,
+                                start_new_session=True
+                            )
                         _active_bot_procs[str(g_id)] = proc
         except Exception:
             pass
@@ -237,10 +241,9 @@ def create_human_vs_bot_match(
         return {"success": False, "error": "Nome do jogo invalido retornado pelo Talishar."}
 
     # 2. Conecta o Bot como Player 2 na mesma sala em background
-    logs_dir = os.path.join(BASE_DIR, "logs")
+    logs_dir = _resolve_logs_dir()
     os.makedirs(logs_dir, exist_ok=True)
     bot_log_path = os.path.join(logs_dir, f"Human_vs_Bot_{game_name}.log")
-    out_f = open(bot_log_path, "w")
 
     bot_cmd = [
         PYTHON_BIN, "-u", os.path.join(BASE_DIR, "bot_client.py"),
@@ -258,13 +261,14 @@ def create_human_vs_bot_match(
     if torch_threads:
         bot_cmd.extend(["--torch-threads", str(torch_threads)])
 
-    bot_proc = subprocess.Popen(
-        bot_cmd,
-        cwd=BASE_DIR,
-        stdout=out_f,
-        stderr=out_f,
-        start_new_session=True
-    )
+    with open(bot_log_path, "w") as out_f:
+        bot_proc = subprocess.Popen(
+            bot_cmd,
+            cwd=BASE_DIR,
+            stdout=out_f,
+            stderr=out_f,
+            start_new_session=True
+        )
 
     # 3. Monta os links de redirecionamento para o frontend
     game_url = f"{FRONTEND_URL}/?gameName={game_name}&playerID=1&authKey={auth_key}"
@@ -311,10 +315,9 @@ def reconnect_bot_to_match(
     clean_b_slug = clean_b_slug[6:] if clean_b_slug.startswith("decks/") else clean_b_slug
     bot_deck_param = f"decks/{clean_b_slug}.json"
 
-    logs_dir = os.path.join(BASE_DIR, "logs")
+    logs_dir = _resolve_logs_dir()
     os.makedirs(logs_dir, exist_ok=True)
     bot_log_path = os.path.join(logs_dir, f"Human_vs_Bot_{game_name}.log")
-    out_f = open(bot_log_path, "a")
 
     bot_cmd = [
         PYTHON_BIN, "-u", os.path.join(BASE_DIR, "bot_client.py"),
@@ -332,11 +335,12 @@ def reconnect_bot_to_match(
     if torch_threads:
         bot_cmd.extend(["--torch-threads", str(torch_threads)])
 
-    bot_proc = subprocess.Popen(
-        bot_cmd,
-        cwd=BASE_DIR,
-        stdout=out_f,
-        stderr=out_f,
-        start_new_session=True
-    )
+    with open(bot_log_path, "a") as out_f:
+        bot_proc = subprocess.Popen(
+            bot_cmd,
+            cwd=BASE_DIR,
+            stdout=out_f,
+            stderr=out_f,
+            start_new_session=True
+        )
     return {"success": True, "bot_pid": bot_proc.pid}

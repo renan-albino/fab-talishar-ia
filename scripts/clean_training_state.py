@@ -23,6 +23,10 @@ def main():
     parser.add_argument("--skip-sim2real", action="store_true", help="Não limpar anomalias Sim2Real")
     parser.add_argument("--skip-metrics", action="store_true", help="Não resetar épocas e métricas")
     parser.add_argument("--skip-buffer", action="store_true", help="Não remover o replay buffer")
+    parser.add_argument("--include-checkpoints", action="store_true", help="Limpar também checkpoints antigos e model_latest.pt")
+    parser.add_argument("--include-logs", action="store_true", help="Limpar também logs anteriores e dumps em logs/exceptions/")
+    parser.add_argument("--clean-games", action="store_true", help="Remover pastas de partidas acumuladas em Talishar/Games/")
+    parser.add_argument("--full-reset", action="store_true", help="Reset completo (inclui checkpoints antigos, logs antigos e Talishar/Games/)")
     args = parser.parse_args()
 
     clean_training_state(
@@ -30,7 +34,10 @@ def main():
         include_buffer=not args.skip_buffer,
         include_metrics=not args.skip_metrics,
         include_sim2real=not args.skip_sim2real,
+        include_checkpoints=args.include_checkpoints or args.full_reset,
+        include_logs=args.include_logs or args.full_reset,
         backup_path=args.backup_path,
+        include_games=args.clean_games or args.full_reset,
     )
 
 if __name__ == "__main__":

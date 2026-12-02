@@ -473,6 +473,16 @@ class FaBSettings:
     human_post_match_training_steps: int = 10
     shadow_mode: bool = True
     player_name: str = "renan"
+    active_format: str = "cc"
+    compute_profile: str = "local"
+    mcts_max_depth: int = 2
+    mcts_cache_size: int = 4096
+    exploration_decay_steps: int = 10
+    teacher_kl_weight: float = 0.25
+    sprt_p0: float = 0.50
+    sprt_p1: float = 0.55
+    sprt_alpha: float = 0.05
+    sprt_beta: float = 0.05
 
     def estimate_vram_usage(
         self,
@@ -606,7 +616,7 @@ def _build_settings() -> FaBSettings:
 
     # ── 4.10 Caminhos ─────────────────────────────────────────────
     base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    ckpt_dir    = os.path.join(base_dir, "data", "checkpoints")
+    ckpt_dir    = os.environ.get("FAB_CHECKPOINT_DIR") or os.path.join(base_dir, "data", "checkpoints")
     parquet_dir = os.path.join(base_dir, "data", "parquet_export")
 
     # ── 4.11 URLs e Portas de Serviço ─────────────────────────────
@@ -695,6 +705,16 @@ def _build_settings() -> FaBSettings:
         human_post_match_training_steps=int(os.environ.get("FAB_HUMAN_POST_MATCH_TRAINING_STEPS", 10)),
         shadow_mode=os.environ.get("FAB_SHADOW_MODE", "1").lower() in ("1", "true", "yes"),
         player_name=os.environ.get("FAB_PLAYER_NAME", "renan"),
+        active_format=os.environ.get("FAB_ACTIVE_FORMAT", "cc").lower(),
+        compute_profile=os.environ.get("FAB_COMPUTE_PROFILE", "cloud" if max_resources or vram_gb >= 16 else "local").lower(),
+        mcts_max_depth=int(os.environ.get("FAB_MCTS_MAX_DEPTH", 3 if (max_resources or vram_gb >= 16) else 2)),
+        mcts_cache_size=int(os.environ.get("FAB_MCTS_CACHE_SIZE", 4096)),
+        exploration_decay_steps=int(os.environ.get("FAB_EXPLORATION_DECAY_STEPS", 10)),
+        teacher_kl_weight=float(os.environ.get("FAB_TEACHER_KL_WEIGHT", 0.25)),
+        sprt_p0=float(os.environ.get("FAB_SPRT_P0", 0.50)),
+        sprt_p1=float(os.environ.get("FAB_SPRT_P1", 0.55)),
+        sprt_alpha=float(os.environ.get("FAB_SPRT_ALPHA", 0.05)),
+        sprt_beta=float(os.environ.get("FAB_SPRT_BETA", 0.05)),
     )
 
 

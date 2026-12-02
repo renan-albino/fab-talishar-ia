@@ -1,12 +1,13 @@
 import {
   createBrowserRouter,
+  createMemoryRouter,
   createRoutesFromElements,
   createSearchParams,
   Navigate,
   Outlet,
   Route
 } from 'react-router-dom';
-import React, { lazy, Suspense } from 'react';
+import { lazy, Suspense } from 'react';
 import { ErrorPage } from 'errorPage';
 import { useKnownSearchParams } from 'hooks/useKnownSearchParams';
 import { useTranslation } from 'react-i18next';
@@ -18,10 +19,19 @@ const Index = lazy(() => import('./routes/index/Index'));
 const Play = lazy(() => import('routes/game/play/Play'));
 const JoinGame = lazy(() => import('routes/game/join/Join'));
 const Lobby = lazy(() => import('routes/game/lobby/Lobby'));
-const CreateGame = lazy(() => import('routes/game/create/CreateGame'));
+const CreateGame = lazy(() => import('routes/game/create/CreateGamePage'));
 const LoadReplay = lazy(() => import('routes/game/load/LoadReplay'));
 const SharedReplay = lazy(() => import('routes/game/shared/SharedReplay'));
+const JoinSnapshot = lazy(() => import('routes/game/shared/JoinSnapshot'));
 const SettingsPage = lazy(() => import('routes/user/settings'));
+import SyncedSettings from 'features/settings/SyncedSettings';
+import CardBorderColorVars from 'features/settings/CardBorderColorVars';
+import AccessibilityVars from 'features/settings/AccessibilityVars';
+import {
+  ForcedLayoutFrameBridge,
+  ForcedLayoutGate
+} from 'routes/game/play/forcedLayout/ForcedLayoutFrame';
+import { frameHost } from 'routes/game/play/forcedLayout/forcedLayout';
 const Privacy = lazy(() => import('routes/privacy'));
 const LinkPatreon = lazy(() => import('routes/user/profile/linkpatreon'));
 const LinkMetafy = lazy(
@@ -37,6 +47,7 @@ const Learn = lazy(() => import('routes/learn/Learn'));
 const About = lazy(() => import('routes/about/About'));
 const Premium = lazy(() => import('routes/premium/Premium'));
 const Mastery = lazy(() => import('routes/mastery/Mastery'));
+const MatchHistory = lazy(() => import('routes/matchHistory/MatchHistory'));
 const LoginPage = lazy(() =>
   import('routes/user/login').then((module) => ({ default: module.LoginPage }))
 );
@@ -151,23 +162,42 @@ const ModGuard = ({ children }: { children: JSX.Element }) => {
   return children;
 };
 
-export const router = createBrowserRouter(
+const createRouter: typeof createBrowserRouter = (routes, opts) =>
+  frameHost
+    ? createMemoryRouter(routes, {
+        ...opts,
+        initialEntries: [
+          {
+            pathname: window.location.pathname,
+            search: window.location.search,
+            state: structuredClone(frameHost.state)
+          }
+        ]
+      })
+    : createBrowserRouter(routes, opts);
+
+export const router = createRouter(
   createRoutesFromElements(
     <Route
       errorElement={<ErrorPage />}
       element={
         <Suspense fallback={<RouteFallback />}>
-          <Outlet />
+          <ForcedLayoutFrameBridge>
+            <SyncedSettings />
+            <CardBorderColorVars />
+            <AccessibilityVars>
+              <Outlet />
+            </AccessibilityVars>
+          </ForcedLayoutFrameBridge>
         </Suspense>
       }
     >
       <Route element={<Outlet />}>
-        <Route
-          path="game/play/:gameID"
-          element={<Play isRoguelike={false} />}
-        />
-        <Route path="roguelike/play/" element={<Play isRoguelike={true} />} />
-        <Route path="game/play" element={<Play isRoguelike={false} />} />
+        <Route element={<ForcedLayoutGate />}>
+          <Route path="game/play/:gameID" element={<Play />} />
+          <Route path="game/play" element={<Play />} />
+          <Route path="spectate/:gameID" element={<Play />} />
+        </Route>
         <Route path="game/lobby/:gameID" element={<Lobby />} />
         <Route
           path="game/MainMenu.php"
@@ -196,10 +226,19 @@ export const router = createBrowserRouter(
               </LoggedInGuard>
             }
           />
+          <Route
+            path="match-history"
+            element={
+              <LoggedInGuard shouldBeLoggedIn={true}>
+                <MatchHistory />
+              </LoggedInGuard>
+            }
+          />
           <Route path="game/join/:gameID" element={<JoinGame />} />
           <Route path="game/create" element={<CreateGame />} />
           <Route path="game/load" element={<LoadReplay />} />
           <Route path="replay/shared" element={<SharedReplay />} />
+          <Route path="snapshot/join" element={<JoinSnapshot />} />
           <Route path="privacy" element={<Privacy />} />
           <Route path="privacy-policy" element={<PrivacyPolicy />} />
           <Route path="terms-of-service" element={<TermsOfService />} />
@@ -262,5 +301,10 @@ export const router = createBrowserRouter(
         </Route>
       </Route>
     </Route>
-  )
+  ),
+  {
+    future: {
+      v7_relativeSplatPath: true
+    }
+  }
 );

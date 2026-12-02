@@ -2,7 +2,7 @@
 ai/hero_strategies/__init__.py
 ==============================
 Pacote modular de estratégias especializadas por classe e herói de Flesh and Blood.
-Mapeamento canônico de todos os 139+ heróis oficiais e arquétipos de classe.
+Mapeamento canônico de heróis oficiais e arquétipos de classe.
 """
 
 from functools import lru_cache
@@ -27,6 +27,7 @@ from .illusionist import IllusionistStrategy
 from .assassin import AssassinStrategy, ArakniMarionetteStrategy
 from .merchant import MerchantStrategy, GravyBonesStrategy
 from .teklovossen import TeklovossenStrategy
+from .dual_class import HuxleyStrategy, CogwardenStrategy, DualAzaleaStrategy
 
 MarioStrategy = ArakniMarionetteStrategy
 MarlinnStrategy = MarlynnStrategy
@@ -57,6 +58,9 @@ __all__ = [
     "MerchantStrategy",
     "GravyBonesStrategy",
     "TeklovossenStrategy",
+    "HuxleyStrategy",
+    "CogwardenStrategy",
+    "DualAzaleaStrategy",
     "is_resource_or_gem_card",
     "KNOWN_AMBUSH_CARDS",
     "get_hero_strategy",
@@ -65,7 +69,7 @@ __all__ = [
 
 
 # ══════════════════════════════════════════════════════════════════
-# REGISTRO CANÔNICO EXAUSTIVO DOS 139 HERÓIS DE FLESH AND BLOOD
+# REGISTRO CANÔNICO EXAUSTIVO DOS HERÓIS DE FLESH AND BLOOD
 # ══════════════════════════════════════════════════════════════════
 
 HERO_CLASS_REGISTRY: Dict[str, type] = {
@@ -117,6 +121,8 @@ HERO_CLASS_REGISTRY: Dict[str, type] = {
     # ── RANGER ──────────────────────────────────────────────────
     "azalea_ace_in_the_hole": RangerStrategy,
     "azalea": RangerStrategy,
+    "vyle_catalyst_of_collapse": RangerStrategy,
+    "vyle": RangerStrategy,
     "lexi_livewire": RangerStrategy,
     "lexi": RangerStrategy,
     "riptide_lurker_of_the_deep": RangerStrategy,
@@ -176,6 +182,10 @@ HERO_CLASS_REGISTRY: Dict[str, type] = {
     "maxx": MechanologistStrategy,
     "puffin_hightail": MechanologistStrategy,
     "puffin": MechanologistStrategy,
+    "min_genius": MechanologistStrategy,
+    "min_half_genius": MechanologistStrategy,
+    "min_mad": MechanologistStrategy,
+    "min_half_mad": MechanologistStrategy,
     "mechanologist": MechanologistStrategy,
 
     # ── RUNEBLADE ───────────────────────────────────────────────
@@ -244,9 +254,18 @@ HERO_CLASS_REGISTRY: Dict[str, type] = {
     "nuu": AssassinStrategy,
     "dr_mortimer_blight_of_the_pits": AssassinStrategy,
     "dr_mortimer": AssassinStrategy,
+    "mortimer_living_virus": AssassinStrategy,
     "mario": ArakniMarionetteStrategy,
     "mario_deck": ArakniMarionetteStrategy,
     "assassin": AssassinStrategy,
+
+    # ── DUAL-CLASS (Outbreak / Expansões Híbridas) ───────────────
+    "huxley": HuxleyStrategy,
+    "huxley_racketeer": HuxleyStrategy,
+    "a_01_first_cogwarden": CogwardenStrategy,
+    "cogwarden": CogwardenStrategy,
+    "azalea_ace_of_spades": DualAzaleaStrategy,
+    "azalea_lone_vigilante": DualAzaleaStrategy,
 
     # ── MERCHANT / BARD / MISC ──────────────────────────────────
     "kavdaen_trader_of_skins": MerchantStrategy,
@@ -290,6 +309,12 @@ def get_hero_strategy(hero_name: str) -> HeroStrategy:
         return MarlynnStrategy(h)
     if "oscilio" in h or "oscilio" in root:
         return OscilioStrategy(h)
+    if "huxley" in h or "huxley" in root:
+        return HuxleyStrategy(h)
+    if "cogwarden" in h:
+        return CogwardenStrategy(h)
+    if "azalea_ace_of_spades" in h or "azalea_lone_vigilante" in h:
+        return DualAzaleaStrategy(h)
 
     # ── ETAPA 2: Verificação de estratégia por classe ─────────────
     # 2.1 Correspondência direta no registro canônico

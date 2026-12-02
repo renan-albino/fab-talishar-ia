@@ -115,20 +115,21 @@ def predict(pre_state: dict, card_id: str, mode: Optional[int] = None) -> Option
         idx = int(card_id_str)
         if mode in (1, 3):
             zone = "equipment"
-            equips = pre_state.get("playerEquipment", [])
-            for eq in equips:
-                if isinstance(eq, dict) and str(eq.get("actionDataOverride", "") or eq.get("uniqueID", "") or eq.get("id", "")) == card_id_str:
-                    card_obj = eq
-                    actual_card_name = str(card_obj.get("cardNumber", card_obj.get("name", ""))).lower().strip()
-                    break
-            if card_obj is None and 0 <= idx < len(equips) and isinstance(equips[idx], dict):
+            equips = [e for e in (pre_state.get("playerWeapons") or []) + (pre_state.get("playerEquipment") or []) if isinstance(e, dict)]
+            card_obj = next((eq for eq in equips if str(eq.get("actionDataOverride", "") or eq.get("uniqueID", "") or eq.get("id", "")) == card_id_str), None)
+            if card_obj is None and 0 <= idx < len(equips):
                 card_obj = equips[idx]
-                actual_card_name = str(card_obj.get("cardNumber", card_obj.get("name", ""))).lower().strip()
-            if card_obj:
-                eq_type = str(card_obj.get("type", "")).upper()
-                eq_slot = str(card_obj.get("slot", "")).lower()
-                if mode == 3 or eq_type in ("W", "WEAPON") or eq_slot in ("weapon", "1h", "2h"):
-                    act_type = "weapon"
+            # Talishar GetPlayerCharacter: offsets 16, 32, 48... (CharacterPieces() == 16; offset 0 = herói)
+            if card_obj is None and idx >= 16 and idx % 16 == 0 and idx // 16 - 1 < len(equips):
+                card_obj = equips[idx // 16 - 1]
+            if card_obj is None:
+                return None
+            actual_card_name = str(card_obj.get("cardNumber", card_obj.get("name", ""))).lower().strip()
+            is_weapon = str(card_obj.get("type", "")).upper() in ("W", "WEAPON") or str(card_obj.get("slot", "")).lower() in ("weapon", "1h", "2h")
+            if act_type != "block":
+                if not (mode == 3 or is_weapon):
+                    return None  # ativação de armadura fora do bloco: simulador não modela
+                act_type = "weapon"
         else:
             hand = pre_state.get("playerHand", [])
             for c in hand:
@@ -145,6 +146,8 @@ def predict(pre_state: dict, card_id: str, mode: Optional[int] = None) -> Option
         action["card_idx"] = int(card_id_str)
     if card_obj:
         action["raw"] = card_obj
+    if act_type == "block" and zone == "equipment":
+        action["subtype"] = "equipment"
 
     try:
         next_state, _ = GameSimulator.simulate_step(pre_state, action, with_vector=False)

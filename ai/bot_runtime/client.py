@@ -12,6 +12,7 @@ from ai.talishar_api import TalisharApiClient, DEFAULT_BACKEND_URL
 from ai.chat_badges import evaluate_board_state, format_html_line
 from ai.bot_runtime import lobby_manager, match_tracker, choice_handler, phase_decider
 from ai.common.schemas import GameState
+from ai.logger import get_logs_dir
 from config.settings import SETTINGS
 import ai.shadow_mode as shadow_mode
 
@@ -60,8 +61,9 @@ class FabBotClient:
         self.buffer_capacity = buffer_capacity
         self.ismcts_concurrency = ismcts_concurrency
         self.use_gpu = (self.device != "cpu") if self.device else True
-        self.log_file = f"logs/{self.room_id}_{self.player_name}_debug.log"
-        self.match_log_file = f"logs/{self.room_id}_match_feed.log"
+        logs_dir = get_logs_dir()
+        self.log_file = os.path.join(logs_dir, f"{self.room_id}_{self.player_name}_debug.log")
+        self.match_log_file = os.path.join(logs_dir, f"{self.room_id}_match_feed.log")
         from ai.policy.opponent_tracker import OpponentTracker
 
         self.deck_format = "blitz"
@@ -121,9 +123,16 @@ class FabBotClient:
             self.hero_name = self.deck_name
         self.equipment_tracker = EquipmentTracker(hero_name=self.hero_name)
 
-        os.makedirs("logs", exist_ok=True)
+        logs_dir = get_logs_dir()
+        os.makedirs(logs_dir, exist_ok=True)
         try:
-            deck_file = f"logs/{self.room_id}_host_deck.txt" if (self.role == "host" or self.player_id == 1) else f"logs/{self.room_id}_join_deck.txt" if (self.role == "join" or self.player_id == 2) else f"logs/{self.room_id}_{self.role}_deck.txt"
+            if self.role == "host" or self.player_id == 1:
+                deck_suffix = "host_deck.txt"
+            elif self.role == "join" or self.player_id == 2:
+                deck_suffix = "join_deck.txt"
+            else:
+                deck_suffix = f"{self.role}_deck.txt"
+            deck_file = os.path.join(logs_dir, f"{self.room_id}_{deck_suffix}")
             with open(deck_file, "w", encoding="utf-8") as f:
                 f.write(self.clean_deck)
         except Exception:
@@ -139,7 +148,9 @@ class FabBotClient:
 
         if force or turn_changed or time_elapsed:
             try:
-                metrics_path = f"logs/{self.room_id}_{self.player_name}.json"
+                logs_dir = get_logs_dir()
+                os.makedirs(logs_dir, exist_ok=True)
+                metrics_path = os.path.join(logs_dir, f"{self.room_id}_{self.player_name}.json")
                 with open(metrics_path, "w", encoding="utf-8") as f:
                     json.dump({"metrics": self.metrics}, f)
                 self._last_metrics_save_time = now
@@ -159,8 +170,9 @@ class FabBotClient:
                 return f"Bot AI ({bot_deck})"
 
         # Partida de Treino / Arena entre Bots
-        p1_deck_file = f"logs/{self.room_id}_host_deck.txt"
-        p2_deck_file = f"logs/{self.room_id}_join_deck.txt"
+        logs_dir = get_logs_dir()
+        p1_deck_file = os.path.join(logs_dir, f"{self.room_id}_host_deck.txt")
+        p2_deck_file = os.path.join(logs_dir, f"{self.room_id}_join_deck.txt")
         p1_deck = getattr(self, "deck_name", self.clean_deck) if self.player_id == 1 else "Host"
         p2_deck = getattr(self, "deck_name", self.clean_deck) if self.player_id == 2 else "Join"
 
@@ -189,10 +201,11 @@ class FabBotClient:
     def dump_error_state(self, reason: str, state: dict, exception_trace: str = None):
         """Salva o estado do jogo e o contexto quando a IA realiza uma acao invalida."""
         try:
-            os.makedirs("logs/exceptions", exist_ok=True)
+            exc_dir = os.path.join(get_logs_dir(), "exceptions")
+            os.makedirs(exc_dir, exist_ok=True)
             ts = datetime.now().strftime("%Y%m%d_%H%M%S")
             turn = state.get("turnNo", state.get("currentTurn", "X"))
-            dump_path = f"logs/exceptions/err_{self.room_id}_turn{turn}_{ts}.json"
+            dump_path = os.path.join(exc_dir, f"err_{self.room_id}_turn{turn}_{ts}.json")
             
             def json_default(obj):
                 # Handle OpponentTracker specifically
@@ -625,7 +638,8 @@ class FabBotClient:
 
         opp_hero = state.get("theirHero") or state.get("opponentHero")
         if opp_hero:
-            target_opp_file = f"logs/{self.room_id}_join_deck.txt" if (self.role == "host" or self.player_id == 1) else f"logs/{self.room_id}_host_deck.txt"
+            opp_suffix = "join_deck.txt" if (self.role == "host" or self.player_id == 1) else "host_deck.txt"
+            target_opp_file = os.path.join(get_logs_dir(), f"{self.room_id}_{opp_suffix}")
             if not os.path.exists(target_opp_file):
                 try:
                     opp_hero_str = opp_hero.get("name", "") if isinstance(opp_hero, dict) else str(opp_hero)

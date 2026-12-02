@@ -253,7 +253,7 @@ def main():
     parser.add_argument(
         "log_file",
         nargs="?",
-        default=os.path.join("logs", "ismcts_decisions.jsonl"),
+        default=os.path.join(os.environ.get("FAB_LOGS_DIR") or "logs", "ismcts_decisions.jsonl"),
         help="Caminho para o arquivo JSONL de decisões ISMCTS. (default: logs/ismcts_decisions.jsonl)",
     )
     parser.add_argument(

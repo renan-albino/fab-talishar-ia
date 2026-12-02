@@ -1,0 +1,159 @@
+{
+  "name": "DoriSlop",
+  "format": "cc",
+  "cards": [
+    {
+      "identifier": "dorinthea_ironsong",
+      "total": 1
+    },
+    {
+      "identifier": "balance_of_justice",
+      "total": 1
+    },
+    {
+      "identifier": "dawnblade",
+      "total": 1
+    },
+    {
+      "identifier": "decimator_great_axe",
+      "total": 1
+    },
+    {
+      "identifier": "fyendals_spring_tunic",
+      "total": 1
+    },
+    {
+      "identifier": "ironsong_versus",
+      "total": 1
+    },
+    {
+      "identifier": "kabuto_of_imperial_authority",
+      "total": 1
+    },
+    {
+      "identifier": "nullrune_boots",
+      "total": 1
+    },
+    {
+      "identifier": "quickdodge_flexors",
+      "total": 1
+    },
+    {
+      "identifier": "refraction_bolters",
+      "total": 1
+    },
+    {
+      "identifier": "blade_flurry_red",
+      "total": 1
+    },
+    {
+      "identifier": "enlightened_strike_red",
+      "total": 3
+    },
+    {
+      "identifier": "fate_foreseen_red",
+      "total": 3
+    },
+    {
+      "identifier": "fiddlers_green_red",
+      "total": 3
+    },
+    {
+      "identifier": "jagged_edge_red",
+      "total": 2
+    },
+    {
+      "identifier": "oasis_respite_red",
+      "total": 3
+    },
+    {
+      "identifier": "overpower_red",
+      "total": 1
+    },
+    {
+      "identifier": "shelter_from_the_storm_red",
+      "total": 3
+    },
+    {
+      "identifier": "sigil_of_solace_red",
+      "total": 3
+    },
+    {
+      "identifier": "sink_below_red",
+      "total": 3
+    },
+    {
+      "identifier": "steel_on_steel_red",
+      "total": 3
+    },
+    {
+      "identifier": "steelblade_shunt_red",
+      "total": 3
+    },
+    {
+      "identifier": "violent_gusto_red",
+      "total": 3
+    },
+    {
+      "identifier": "blunten_yellow",
+      "total": 3
+    },
+    {
+      "identifier": "steelblade_shunt_yellow",
+      "total": 3
+    },
+    {
+      "identifier": "beat_of_the_ironsong_blue",
+      "total": 3
+    },
+    {
+      "identifier": "glint_the_quicksilver_blue",
+      "total": 3
+    },
+    {
+      "identifier": "heart_of_fyendal_blue",
+      "total": 1
+    },
+    {
+      "identifier": "hit_and_run_blue",
+      "total": 3
+    },
+    {
+      "identifier": "lessons_learned_blue",
+      "total": 3
+    },
+    {
+      "identifier": "ominous_excavation_blue",
+      "total": 1
+    },
+    {
+      "identifier": "poison_the_well_blue",
+      "total": 2
+    },
+    {
+      "identifier": "provoke_blue",
+      "total": 3
+    },
+    {
+      "identifier": "ripple_away_blue",
+      "total": 3
+    },
+    {
+      "identifier": "run_through_blue",
+      "total": 3
+    },
+    {
+      "identifier": "steelblade_shunt_blue",
+      "total": 3
+    },
+    {
+      "identifier": "warriors_valor_blue",
+      "total": 3
+    }
+  ],
+  "hero": "dorinthea_ironsong",
+  "hero_name": "Dorinthea Ironsong",
+  "class": "WARRIOR",
+  "talents": [],
+  "is_young": false
+}

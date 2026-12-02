@@ -1,0 +1,151 @@
+{
+  "name": "Huntsman",
+  "format": "cc",
+  "cards": [
+    {
+      "identifier": "arakni_huntsman",
+      "total": 1
+    },
+    {
+      "identifier": "arcane_lantern",
+      "total": 1
+    },
+    {
+      "identifier": "flick_knives",
+      "total": 1
+    },
+    {
+      "identifier": "fyendals_spring_tunic",
+      "total": 1
+    },
+    {
+      "identifier": "graven_call",
+      "total": 1
+    },
+    {
+      "identifier": "graven_walkers",
+      "total": 1
+    },
+    {
+      "identifier": "mask_of_perdition",
+      "total": 1
+    },
+    {
+      "identifier": "nerve_scalpel",
+      "total": 1
+    },
+    {
+      "identifier": "scale_peeler",
+      "total": 1
+    },
+    {
+      "identifier": "command_and_conquer_red",
+      "total": 3
+    },
+    {
+      "identifier": "cut_to_the_chase_red",
+      "total": 3
+    },
+    {
+      "identifier": "cutting_retort_red",
+      "total": 2
+    },
+    {
+      "identifier": "excessive_bloodloss_red",
+      "total": 3
+    },
+    {
+      "identifier": "fate_foreseen_red",
+      "total": 3
+    },
+    {
+      "identifier": "fiddlers_green_red",
+      "total": 3
+    },
+    {
+      "identifier": "frailty_trap_red",
+      "total": 2
+    },
+    {
+      "identifier": "just_my_type_red",
+      "total": 3
+    },
+    {
+      "identifier": "leave_no_witnesses_red",
+      "total": 3
+    },
+    {
+      "identifier": "oasis_respite_red",
+      "total": 2
+    },
+    {
+      "identifier": "plunder_the_poor_red",
+      "total": 3
+    },
+    {
+      "identifier": "shelter_from_the_storm_red",
+      "total": 3
+    },
+    {
+      "identifier": "sigil_of_solace_red",
+      "total": 3
+    },
+    {
+      "identifier": "sink_below_red",
+      "total": 3
+    },
+    {
+      "identifier": "slay_the_scholars_red",
+      "total": 3
+    },
+    {
+      "identifier": "tailored_targeting_red",
+      "total": 3
+    },
+    {
+      "identifier": "codex_of_frailty_yellow",
+      "total": 3
+    },
+    {
+      "identifier": "coercive_tendency_blue",
+      "total": 3
+    },
+    {
+      "identifier": "hunter_or_hunted_blue",
+      "total": 3
+    },
+    {
+      "identifier": "overcrowded_blue",
+      "total": 1
+    },
+    {
+      "identifier": "patrons_lockbox_valuables_blue",
+      "total": 2
+    },
+    {
+      "identifier": "pinpoint_elimination_blue",
+      "total": 3
+    },
+    {
+      "identifier": "remember_the_mists_blue",
+      "total": 3
+    },
+    {
+      "identifier": "ripple_away_blue",
+      "total": 3
+    },
+    {
+      "identifier": "surgical_extraction_blue",
+      "total": 3
+    },
+    {
+      "identifier": "unmake_the_underlings_blue",
+      "total": 3
+    }
+  ],
+  "hero": "arakni_huntsman",
+  "hero_name": "Arakni, Huntsman",
+  "class": "ASSASSIN",
+  "talents": [],
+  "is_young": false
+}

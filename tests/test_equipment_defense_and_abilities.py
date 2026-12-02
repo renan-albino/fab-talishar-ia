@@ -232,7 +232,7 @@ def test_crown_of_providence_cycles_awkward_hand():
 def test_boots_of_omniward_not_popped_in_void():
     """Garante que Boots of Omniward NUNCA é ativada no vazio quando opp_power <= 0 e arcane_damage <= 0."""
     from bot_client import FabBotClient
-    bot = FabBotClient("test_room", "decks/dash_io.json", "host", "TestBot")
+    bot = FabBotClient("test_room", "decks/boltyn.json", "host", "TestBot")
 
     actions_sent = []
     bot.send_action = lambda **kwargs: actions_sent.append(kwargs)

@@ -77,6 +77,7 @@ def extract_ability_costs(talishar_root: str = "Talishar") -> dict:
                     ability_db[c] = val
 
     # 2. Escaneia recursivamente Talishar/Classes/CardObjects/*.php
+    delegations = {}
     card_objects_dir = os.path.join(talishar_root, "Classes", "CardObjects")
     if os.path.exists(card_objects_dir):
         for root, _, files in os.walk(card_objects_dir):
@@ -94,9 +95,31 @@ def extract_ability_costs(talishar_root: str = "Talishar") -> dict:
                         start = cm.end()
                         end = cls_matches[i + 1].start() if i + 1 < len(cls_matches) else len(content)
                         block = content[start:end]
+
+                        del_match = re.search(r"\$this->baseCard\s*=\s*new\s+(\w+)\(", block)
+                        if del_match:
+                            delegations[cname] = del_match.group(1)
+
                         ac_match = re.search(r"function\s+AbilityCost\s*\([^)]*\)[^{]*\{[^}]*?return\s+(-?\d+)\s*;", block, re.DOTALL)
                         if ac_match:
                             ability_db[cname] = max(0, int(ac_match.group(1)))
+                        else:
+                            ternary_match = re.search(
+                                r"function\s+AbilityCost\s*\([^)]*\)[^{]*\{[^}]*?(?:return\s*\([^?]+\?\s*(\d+)\s*:\s*\d+\s*\);|\?\s*(\d+)\s*:\s*\d+)",
+                                block,
+                                re.DOTALL
+                            )
+                            if ternary_match:
+                                val = ternary_match.group(1) or ternary_match.group(2)
+                                ability_db[cname] = max(0, int(val))
+
+        changed = True
+        while changed:
+            changed = False
+            for child, base in delegations.items():
+                if child not in ability_db and base in ability_db:
+                    ability_db[child] = ability_db[base]
+                    changed = True
 
     return ability_db
 
