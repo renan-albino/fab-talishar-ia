@@ -19,6 +19,7 @@ def select_arsenal_card(engine: Any, state: dict) -> Optional[Tuple[str, str]]:
     Se nenhuma carta for taticamente vantajosa ou todas forem recursos, retorna None (passar).
     """
     engine.last_arsenal_policy_dist = None
+    engine.last_arsenal_policy_k = None
     engine.last_arsenal_candidates = []
     engine.last_arsenal_chosen_slot_idx = 0
     hand = state.get("playerHand", [])
@@ -141,7 +142,8 @@ def select_arsenal_card(engine: Any, state: dict) -> Optional[Tuple[str, str]]:
         # Mantém para pitch no próximo turno e compra cartas até o intelecto normalmente
         return None
 
-    ars_dicts = list(valid_candidates)
+    ars_dicts = sorted(valid_candidates, key=lambda x: x["score"], reverse=True)
+    engine.last_arsenal_candidates = list(ars_dicts)
     if len(ars_dicts) > 1 and getattr(engine, "num_mcts_sims", 0) > 0 and getattr(engine, "model", None) is not None:
         try:
             import numpy as np
@@ -156,6 +158,14 @@ def select_arsenal_card(engine: Any, state: dict) -> Optional[Tuple[str, str]]:
                 for c_i, item in enumerate(ars_dicts):
                     if c_i < len(probs):
                         item["score"] += float(probs[c_i]) * 10.0
+                k = len(ars_dicts)
+                pol_k = np.zeros(k, dtype=np.float32)
+                n_p = min(k, len(probs))
+                pol_k[:n_p] = probs[:n_p]
+                sk = float(pol_k.sum())
+                if sk > 1e-8:
+                    pol_k /= sk
+                engine.last_arsenal_policy_k = pol_k
                 pol_32 = np.zeros(32, dtype=np.float32)
                 pol_32[:min(32, len(probs))] = probs[:32]
                 s = float(pol_32.sum())
@@ -165,8 +175,6 @@ def select_arsenal_card(engine: Any, state: dict) -> Optional[Tuple[str, str]]:
         except Exception:
             pass
 
-    ars_dicts.sort(key=lambda x: x["score"], reverse=True)
-    engine.last_arsenal_candidates = ars_dicts
-    best = ars_dicts[0]
+    best = max(ars_dicts, key=lambda x: x["score"])
     engine.last_arsenal_chosen_slot_idx = best["slot_idx"]
     return best["name"], best["card_id"]

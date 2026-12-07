@@ -50,6 +50,7 @@ def load_anomalies(limit: int, hero: Optional[str], anomaly_type: Optional[str])
 def analyze_shadow_steps(hero: Optional[str] = None) -> Dict[str, Any]:
     total = 0
     exact_matches = 0
+    clean_exact_matches = 0
     confounded_count = 0
     diff_keys_counter: Counter = Counter()
     cards_counter: Counter = Counter()
@@ -78,6 +79,8 @@ def analyze_shadow_steps(hero: Optional[str] = None) -> Dict[str, Any]:
 
                 if diffs_raw == "{}":
                     exact_matches += 1
+                    if conf == 0:
+                        clean_exact_matches += 1
                 else:
                     try:
                         diffs = json.loads(diffs_raw)
@@ -88,13 +91,19 @@ def analyze_shadow_steps(hero: Optional[str] = None) -> Dict[str, Any]:
                             heroes_counter[h] += 1
                         else:
                             exact_matches += 1
+                            if conf == 0:
+                                clean_exact_matches += 1
                     except Exception:
                         pass
     except Exception:
         pass
 
     clean_total = max(0, total - confounded_count)
-    exact_pct = round((exact_matches / total) * 100.0, 2) if total > 0 else 100.0
+    exact_pct = (
+        round((clean_exact_matches / clean_total) * 100.0, 2)
+        if clean_total > 0
+        else (round((exact_matches / total) * 100.0, 2) if total > 0 else 100.0)
+    )
     confounded_pct = round((confounded_count / total) * 100.0, 2) if total > 0 else 0.0
 
     return {

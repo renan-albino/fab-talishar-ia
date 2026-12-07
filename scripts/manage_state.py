@@ -18,6 +18,7 @@ import sys
 import json
 import shutil
 import tarfile
+import sqlite3
 import argparse
 from datetime import datetime
 
@@ -33,6 +34,9 @@ ESSENTIAL_FILES = [
     ("training_metrics.json", False),
     ("training_stats.json", False),
     ("fab_cards_db.json", False),
+    ("equipment_usage_stats.json", False),
+    ("hero_rule_multipliers.json", False),
+    ("turn_order_stats.json", False),
 ]
 
 def format_size(bytes_val: int) -> str:
@@ -98,6 +102,14 @@ def export_state(dest_path: str = None):
 
     target_tar = dest_path or DEFAULT_EXPORT_PATH
     added_files = []
+
+    stats_db = os.path.join(DATA_DIR, "talishar_stats.db")
+    if os.path.exists(stats_db):
+        try:
+            with sqlite3.connect(stats_db) as conn:
+                conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        except Exception as e:
+            print(f"  [!] AVISO: falha no wal_checkpoint de talishar_stats.db: {e}")
 
     with tarfile.open(target_tar, "w:gz") as tar:
         for rel_path, required in ESSENTIAL_FILES:
@@ -466,6 +478,7 @@ def clean_training_state(
         "checkpoints_cleared": 0,
         "logs_cleared": 0,
         "exceptions_cleared": 0,
+        "games_cleared": 0,
     }
 
     files_to_backup = []
@@ -513,8 +526,9 @@ def clean_training_state(
 
         with tarfile.open(target_backup, "w:gz") as tar:
             for src, arc in files_to_backup:
-                tar.add(src, arcname=arc)
-                print(f"  + Backup: {arc} ({format_size(os.path.getsize(src))})")
+                if os.path.exists(src):
+                    tar.add(src, arcname=arc)
+                    print(f"  + Backup: {arc} ({format_size(os.path.getsize(src))})")
         print(f"[OK] Backup consolidado salvo em: {target_backup} ({format_size(os.path.getsize(target_backup))})")
         summary["backup_created"] = target_backup
     elif backup:
@@ -553,6 +567,14 @@ def clean_training_state(
             if cleared_trajs > 0:
                 print(f"  ✓ {cleared_trajs} arquivos transitórios de trajetória removidos em data/trajectories/")
             summary["trajectories_cleared"] = cleared_trajs
+
+        try:
+            if BASE_DIR not in sys.path:
+                sys.path.insert(0, BASE_DIR)
+            from ai.experience_collector import reset_global_buffer
+            reset_global_buffer()
+        except Exception:
+            pass
 
     # 4. Reset das Métricas e Épocas
     if include_metrics:

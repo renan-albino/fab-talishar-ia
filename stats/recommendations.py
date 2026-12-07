@@ -9,6 +9,7 @@ o aprendizado da rede neural, priorizando:
 3. Inéditos contra Humanos (decks nunca pilotados por humanos contra o bot).
 """
 
+import re
 from typing import Dict, Any, List, Optional
 
 
@@ -37,7 +38,7 @@ def get_hero_training_recommendations(
 
     # 1. Analisa os decks já registrados em deck_stats
     for d_name, info in deck_stats.items():
-        if "Humano" in d_name:
+        if "Humano" in d_name or re.search(r"\([^)]+\)$", d_name):
             continue
 
         matches = info.get("matches", 0)

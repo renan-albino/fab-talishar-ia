@@ -4,7 +4,9 @@ dashboard.py - Orquestrador Principal da Interface Gráfica Streamlit do FaB Tal
 Arquitetura modular: delega a renderização de cada aba para seus respectivos módulos em ui/tabs/.
 """
 
+import os
 import streamlit as st
+import frontend_manager
 from ui.helpers import (
     get_gpu_info,
     get_cached_services_status,
@@ -29,6 +31,8 @@ st.set_page_config(
 )
 
 # Detecção de GPU e Serviços (via helpers com cache)
+if os.environ.get("FAB_DISABLE_WATCHER") != "1":
+    frontend_manager.ensure_ai_watcher_running()
 gpu_available, gpu_name, gpu_vram = get_gpu_info()
 fe_running, be_running = get_cached_services_status()
 
@@ -82,7 +86,7 @@ if active_tab == MENU_OPTIONS[0]:
 elif active_tab == MENU_OPTIONS[1]:
     render_tab_arena(deck_options=deck_options)
 elif active_tab == MENU_OPTIONS[2]:
-    render_tab_training(deck_options=deck_options, gpu_available=gpu_available)
+    render_tab_training(deck_options=deck_options, gpu_available=gpu_available, be_running=be_running)
 elif active_tab == MENU_OPTIONS[3]:
     render_tab_tournaments(deck_options=deck_options)
 elif active_tab == MENU_OPTIONS[4]:

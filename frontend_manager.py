@@ -1,24 +1,32 @@
 import os
+import sys
 import subprocess
 import requests
 import time
 import json
 import uuid
 import socket
+import threading
+from urllib.parse import urlparse
 from typing import Dict, Any, Optional
 
 from ai.logger import get_logger, get_logs_dir
 
 logger = get_logger("frontend_manager")
 
-BACKEND_URL = "http://localhost:8080/game"
-FRONTEND_URL = "http://localhost:3000"
+BACKEND_URL = os.environ.get("FAB_BACKEND_URL", "http://localhost:8080/game").rstrip("/")
+FRONTEND_URL = os.environ.get("FAB_FRONTEND_URL", "http://localhost:3000").rstrip("/")
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-PYTHON_BIN = os.path.join(BASE_DIR, "venv", "bin", "python")
+_VENV_PY = os.path.join(BASE_DIR, "venv", "bin", "python")
+PYTHON_BIN = _VENV_PY if os.path.exists(_VENV_PY) else sys.executable
 
 
 def _resolve_logs_dir() -> str:
     return get_logs_dir(os.path.join(BASE_DIR, "logs")) if os.environ.get("FAB_LOGS_DIR") else os.path.join(BASE_DIR, "logs")
+
+def _url_host_port(url: str, default_port: int):
+    parsed = urlparse(url)
+    return parsed.hostname or "127.0.0.1", parsed.port or (443 if parsed.scheme == "https" else default_port)
 
 def _is_port_open(port: int, host: str = "127.0.0.1", timeout: float = 0.05) -> bool:
     try:
@@ -28,7 +36,8 @@ def _is_port_open(port: int, host: str = "127.0.0.1", timeout: float = 0.05) -> 
         return False
 
 def is_backend_running(deep: bool = False) -> bool:
-    if not _is_port_open(8080):
+    host, port = _url_host_port(BACKEND_URL, 8080)
+    if not _is_port_open(port, host=host):
         return False
     if not deep:
         return True
@@ -40,7 +49,8 @@ def is_backend_running(deep: bool = False) -> bool:
         return False
 
 def is_frontend_running(deep: bool = False) -> bool:
-    if not _is_port_open(3000):
+    host, port = _url_host_port(FRONTEND_URL, 3000)
+    if not _is_port_open(port, host=host):
         return False
     if not deep:
         return True
@@ -54,8 +64,11 @@ def is_frontend_running(deep: bool = False) -> bool:
 def start_backend() -> bool:
     try:
         talishar_dir = os.path.join(BASE_DIR, "Talishar")
-        cmd = "docker compose" if subprocess.run(["which", "docker-compose"], capture_output=True).returncode != 0 else "docker-compose"
-        subprocess.run(["bash", "-c", f"cd {talishar_dir} && ln -sfn ../decks decks && {cmd} up -d"], check=True)
+        decks_link = os.path.join(talishar_dir, "decks")
+        if not os.path.exists(decks_link) and not os.path.islink(decks_link):
+            os.symlink("../decks", decks_link)
+        cmd = ["docker", "compose"] if subprocess.run(["which", "docker-compose"], capture_output=True).returncode != 0 else ["docker-compose"]
+        subprocess.run(cmd + ["up", "-d"], cwd=talishar_dir, check=True)
         time.sleep(3)
         return is_backend_running(deep=True)
     except Exception as e:
@@ -87,10 +100,26 @@ def start_frontend() -> bool:
     except Exception as e:
         logger.error(f"Erro ao iniciar frontend: {e}")
         return False
-import threading
-
 _watcher_thread = None
 _active_bot_procs = {}
+
+def _default_bot_deck() -> str:
+    decks_dir = os.path.join(BASE_DIR, "decks")
+    if os.path.exists(os.path.join(decks_dir, "jarl.json")):
+        return "jarl"
+    if os.path.isdir(decks_dir):
+        for fname in sorted(os.listdir(decks_dir)):
+            if fname.endswith(".json"):
+                return fname[:-5]
+    return "jarl"
+
+def _prune_bot_procs():
+    for g_id in [k for k, p in list(_active_bot_procs.items()) if p.poll() is not None]:
+        _active_bot_procs.pop(g_id, None)
+
+def _register_bot_proc(game_id: str, proc: subprocess.Popen):
+    _prune_bot_procs()
+    _active_bot_procs[str(game_id)] = proc
 
 def _ai_watcher_loop():
     games_dir = os.path.join(BASE_DIR, "Talishar", "Games")
@@ -103,11 +132,10 @@ def _ai_watcher_loop():
                         continue
                     flag_file = os.path.join(g_path, "p2_bot_needed.txt")
                     if os.path.exists(flag_file):
-                        bot_deck = "betsy"
+                        default_deck = _default_bot_deck()
                         try:
                             with open(flag_file, "r") as ff:
-                                bot_deck = ff.read().strip() or "betsy"
-                            os.remove(flag_file)
+                                bot_deck = ff.read().strip() or default_deck
                         except Exception as e:
                             logger.warning(f"Erro lendo p2_bot_needed.txt: {e}")
                             continue
@@ -115,34 +143,34 @@ def _ai_watcher_loop():
                         logs_dir = _resolve_logs_dir()
                         os.makedirs(logs_dir, exist_ok=True)
                         bot_log_path = os.path.join(logs_dir, f"Human_vs_Bot_{g_id}.log")
-                        with open(bot_log_path, "a") as out_f:
-                            proc = subprocess.Popen(
-                                [
-                                    PYTHON_BIN,
-                                    "-u",
-                                    os.path.join(BASE_DIR, "bot_client.py"),
-                                    "--room", str(g_id),
-                                    "--deck", f"decks/{bot_deck}.json",
-                                    "--role", "join",
-                                    "--name", "AIMaster_Bot"
-                                ],
-                                cwd=BASE_DIR,
-                                stdout=out_f,
-                                stderr=out_f,
-                                start_new_session=True
-                            )
-                        _active_bot_procs[str(g_id)] = proc
+                        try:
+                            with open(bot_log_path, "a") as out_f:
+                                proc = subprocess.Popen(
+                                    [
+                                        PYTHON_BIN,
+                                        "-u",
+                                        os.path.join(BASE_DIR, "bot_client.py"),
+                                        "--room", str(g_id),
+                                        "--deck", f"decks/{bot_deck}.json",
+                                        "--role", "join",
+                                        "--name", "AIMaster_Bot"
+                                    ],
+                                    cwd=BASE_DIR,
+                                    stdout=out_f,
+                                    stderr=out_f,
+                                    start_new_session=True
+                                )
+                            _register_bot_proc(str(g_id), proc)
+                            try:
+                                os.remove(flag_file)
+                            except OSError:
+                                pass
+                        except Exception as e:
+                            logger.warning(f"Erro ao iniciar bot para sala {g_id}: {e}")
         except Exception:
             pass
 
-        # Cleanup _active_bot_procs
-        to_remove = []
-        for g_id, p in _active_bot_procs.items():
-            if p.poll() is not None:
-                to_remove.append(g_id)
-        for g_id in to_remove:
-            del _active_bot_procs[g_id]
-
+        _prune_bot_procs()
         time.sleep(0.3)
 
 def ensure_ai_watcher_running():
@@ -150,8 +178,6 @@ def ensure_ai_watcher_running():
     if _watcher_thread is None or not _watcher_thread.is_alive():
         _watcher_thread = threading.Thread(target=_ai_watcher_loop, daemon=True)
         _watcher_thread.start()
-
-ensure_ai_watcher_running()
 
 def stop_frontend() -> bool:
     try:
@@ -269,6 +295,7 @@ def create_human_vs_bot_match(
             stderr=out_f,
             start_new_session=True
         )
+    _register_bot_proc(game_name, bot_proc)
 
     # 3. Monta os links de redirecionamento para o frontend
     game_url = f"{FRONTEND_URL}/?gameName={game_name}&playerID=1&authKey={auth_key}"
@@ -343,4 +370,5 @@ def reconnect_bot_to_match(
             stderr=out_f,
             start_new_session=True
         )
+    _register_bot_proc(game_name, bot_proc)
     return {"success": True, "bot_pid": bot_proc.pid}

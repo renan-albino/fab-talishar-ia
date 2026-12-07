@@ -20,7 +20,7 @@ from ui.helpers import (
 )
 
 
-def render_tab_training(deck_options=None, gpu_available=None):
+def render_tab_training(deck_options=None, gpu_available=None, be_running=None):
     """Renderiza a Aba 3: Treinamento com GPU (Deep RL)."""
     orchestrator = get_orchestrator()
 
@@ -39,32 +39,41 @@ def render_tab_training(deck_options=None, gpu_available=None):
 
     all_deck_keys = list(deck_options.keys())
 
-    # Preset dos Mais Jogados (Jarl, Levia, Cindra)
-    popular_heroes = ["jarl", "levia", "cindra"]
-    popular_keys = [
-        k for k in all_deck_keys
-        if any(h in deck_options[k].lower() for h in popular_heroes)
-    ]
+    # Preset de decks legais em Classic Constructed (fallback: Jarl, Levia, Boltyn)
+    try:
+        from deck_manager.repository import list_cc_legal_decks
+        cc_slugs = {d.get("slug", "").lower() for d in list_cc_legal_decks() if d.get("slug")}
+    except Exception:
+        cc_slugs = set()
+    popular_keys = [k for k in all_deck_keys if deck_options[k].lower() in cc_slugs]
+    if not popular_keys:
+        fallback_heroes = ("jarl", "levia", "boltyn")
+        popular_keys = [
+            k for k in all_deck_keys
+            if any(h in deck_options[k].lower() for h in fallback_heroes)
+        ]
 
     col_deck_title, col_deck_preset = st.columns([2, 1])
     with col_deck_title:
         st.markdown("**🎴 Decks Selecionados para Treinamento:**")
     with col_deck_preset:
-        if st.button("🎯 Preset Mais Jogados (Jarl, Levia, Cindra)", use_container_width=True, key="btn_preset_popular"):
+        if st.button("🎯 Preset CC Legais", use_container_width=True, key="btn_preset_popular"):
             st.session_state["sel_training_decks"] = popular_keys
-            st.toast("Decks Jarl, Levia e Cindra selecionados!", icon="🎯")
+            st.toast(f"{len(popular_keys)} deck(s) CC legais selecionados!", icon="🎯")
             st.rerun() if hasattr(st, "rerun") else st.experimental_rerun()
 
-    default_selected = st.session_state.get(
-        "sel_training_decks",
-        popular_keys if popular_keys else all_deck_keys[: min(3, len(all_deck_keys))]
-    )
+    ms_kwargs = {"key": "sel_training_decks"}
+    if "sel_training_decks" in st.session_state:
+        st.session_state["sel_training_decks"] = [
+            k for k in st.session_state["sel_training_decks"] if k in all_deck_keys
+        ]
+    else:
+        ms_kwargs["default"] = popular_keys if popular_keys else all_deck_keys[: min(3, len(all_deck_keys))]
 
     selected_training_decks = st.multiselect(
         "Selecione os baralhos que participarão do ciclo de treino:",
         all_deck_keys,
-        default=default_selected,
-        key="sel_training_decks",
+        **ms_kwargs,
     )
 
     col_matchup_mode, col_dev_spacer = st.columns([2, 2])
@@ -82,6 +91,19 @@ def render_tab_training(deck_options=None, gpu_available=None):
             help="Mirror é recomendado para a Fase 1 (calibrar valor simétrico). Cross treina dinâmicas assimétricas de classe.",
         )
         selected_matchup_mode = matchup_mode_options[selected_matchup_label]
+    with col_dev_spacer:
+        use_headless = st.toggle(
+            "⚡ Modo Headless em RAM (Simulador + Batched Inference)",
+            value=False,
+            key="train_headless_mode",
+            help="Executa self-play puro em RAM sem precisar do servidor PHP/Docker do Talishar.",
+        )
+        use_curriculum = st.toggle(
+            "🎓 Curriculum Learning",
+            value=False,
+            key="train_curriculum_mode",
+            help="Progressão gradual de complexidade de matchups e busca durante o treinamento.",
+        )
 
     device_options = ["cuda:0 (GPU)", "cpu"] if gpu_available else ["cpu"]
 
@@ -281,10 +303,19 @@ def render_tab_training(deck_options=None, gpu_available=None):
                     f"(`{selected_concurrency}` com {workers_count} salas de treino)."
                 )
 
+    sim2real_blocked = (not use_headless) and (be_running is False)
+    if sim2real_blocked and not orchestrator.is_running:
+        st.warning("⚠️ Backend do Talishar (Porta 8080) está Offline. Inicie o backend ou ative o **Modo Headless em RAM** para evitar crash-loop.")
+
     col_t_btn1, col_t_btn2 = st.columns([1, 1])
     with col_t_btn1:
         if not orchestrator.is_running:
-            if st.button("🚀 Iniciar Treinamento Contínuo com GPU", type="primary", use_container_width=True):
+            if st.button(
+                "🚀 Iniciar Treinamento Contínuo com GPU",
+                type="primary",
+                use_container_width=True,
+                disabled=sim2real_blocked,
+            ):
                 dev_str = "cuda:0" if "cuda" in train_dev else "cpu"
                 deck_slugs = [deck_options[k] for k in selected_training_decks] if selected_training_decks else list(deck_options.values())
                 orchestrator.start({
@@ -299,6 +330,9 @@ def render_tab_training(deck_options=None, gpu_available=None):
                     "training_decks": deck_slugs,
                     "matchup_mode": selected_matchup_mode,
                     "ismcts_concurrency": selected_concurrency,
+                    "headless": use_headless,
+                    "batched_inference": use_headless,
+                    "curriculum": use_curriculum,
                 })
                 st.toast("⚡ Treinador de Deep RL iniciado com sucesso!", icon="🚀")
                 st.rerun() if hasattr(st, "rerun") else st.experimental_rerun()
@@ -312,18 +346,37 @@ def render_tab_training(deck_options=None, gpu_available=None):
 
     with col_t_btn2:
         if st.button("💾 Salvar Checkpoint Manual do Modelo", use_container_width=True):
-            orchestrator.save_metrics()
-            st.toast("Checkpoint manual e Replay Buffer salvos!", icon="💾")
-            
+            if orchestrator.model is None:
+                st.warning("⚠️ Nenhum modelo carregado em memória ainda. Inicie o treinamento antes de salvar checkpoint manual.")
+            else:
+                orchestrator.save_metrics(save_checkpoint=True)
+                st.toast("Checkpoint manual e Replay Buffer salvos!", icon="💾")
+
+        if st.button("🧹 Limpar Partidas Acumuladas (`Talishar/Games/`)", use_container_width=True):
+            from scripts.manage_state import clean_training_state
+            clean_training_state(
+                backup=False,
+                include_buffer=False,
+                include_metrics=False,
+                include_sim2real=False,
+                include_games=True,
+            )
+            st.toast("Partidas acumuladas em Talishar/Games/ limpas!", icon="🧹")
+
         if st.button("🗑️ Limpar Replay Buffer", use_container_width=True):
             st.session_state.confirm_clear_buffer = True
 
         if st.session_state.get("confirm_clear_buffer", False):
             st.warning("⚠️ Tem certeza que deseja limpar o Replay Buffer? Isso não pode ser desfeito.")
+            include_s2r = st.checkbox(
+                "Incluir anomalias Sim2Real / Shadow Mode",
+                value=False,
+                key="chk_clear_include_sim2real",
+            )
             col_c1, col_c2 = st.columns(2)
             with col_c1:
                 if st.button("✔️ Sim, limpar", use_container_width=True):
-                    if clear_replay_buffer():
+                    if clear_replay_buffer(include_sim2real=include_s2r):
                         st.success("Buffer limpo!")
                     else:
                         st.error("Falha ao limpar.")

@@ -33,6 +33,7 @@ def get_stats_data(stats_file: Optional[str] = None) -> dict:
         "bot1_elo": 1200,
         "bot2_elo": 1200,
         "elo_history": [],
+        "deck_elo_history": [],
         "deck_stats": {},
         "recent_matches": [],
     }
@@ -47,13 +48,50 @@ def get_stats_data(stats_file: Optional[str] = None) -> dict:
         # Win stats
         cursor.execute("SELECT winner, COUNT(*) as c FROM match_history GROUP BY winner")
         for row in cursor.fetchall():
-            w = row["winner"]
+            w = row["winner"] or ""
             if w == "Empate":
-                stats["draws"] = row["c"]
+                stats["draws"] += row["c"]
             elif w.startswith("👤") or w.startswith("Bot 1"):
-                stats["bot1_wins"] = row["c"]
-            elif w.startswith("🤖"):
-                stats["bot2_wins"] = row["c"]
+                stats["bot1_wins"] += row["c"]
+            elif w.startswith("🤖") or w.startswith("Bot 2"):
+                stats["bot2_wins"] += row["c"]
+
+        # Reconstruct ELO history from match_history (no schema change)
+        try:
+            from config.settings import SETTINGS
+            k_factor = int(getattr(SETTINGS, "elo_k_factor", 32))
+        except Exception:
+            k_factor = 32
+
+        b1_elo, b2_elo = 1200, 1200
+        deck_elos = {}
+        cursor.execute(
+            "SELECT winner, p1_deck, p2_deck FROM match_history WHERE winner NOT LIKE 'Anulada%' ORDER BY id ASC"
+        )
+        for idx, row in enumerate(cursor.fetchall(), start=1):
+            w = row["winner"] or ""
+            if w == "Empate":
+                w_id = 0
+            elif w.startswith("👤") or w.startswith("Bot 1"):
+                w_id = 1
+            elif w.startswith("🤖") or w.startswith("Bot 2"):
+                w_id = 2
+            else:
+                continue
+
+            b1_elo, b2_elo = calculate_elo_ratings(b1_elo, b2_elo, w_id, k=k_factor)
+            stats["elo_history"].append({"match": idx, "bot1_elo": b1_elo, "bot2_elo": b2_elo})
+
+            d1 = row["p1_deck"] or "Unknown"
+            d2 = row["p2_deck"] or "Unknown"
+            if d2.startswith("🤖 Bot (") and d2.endswith(")"):
+                d2 = d2[len("🤖 Bot ("):-1]
+            d1_elo, d2_elo = calculate_elo_ratings(deck_elos.get(d1, 1200), deck_elos.get(d2, 1200), w_id, k=k_factor)
+            deck_elos[d1], deck_elos[d2] = d1_elo, d2_elo
+            stats["deck_elo_history"].append({"match": idx, **deck_elos})
+
+        stats["bot1_elo"] = b1_elo
+        stats["bot2_elo"] = b2_elo
         
         # Deck stats
         cursor.execute("SELECT * FROM hero_elo")

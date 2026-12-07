@@ -6,6 +6,7 @@ de processos e logs, além de renderizar o tabuleiro visual com atualização a 
 """
 
 import os
+import signal
 import time
 import json
 import uuid
@@ -13,15 +14,32 @@ import html
 import subprocess
 import pandas as pd
 import streamlit as st
+from ai.logger import get_logs_dir
 from ui.helpers import get_cached_saved_decks, read_text_tail
 from stats_manager import get_stats_data, update_match_result
+
+_PROTECTED_ARENA_LOGS = {"ismcts_decisions.jsonl", "dashboard.log", "frontend.log"}
+
+
+def _terminate_arena_pids():
+    """Encerra apenas os processos spawned pela aba Arena."""
+    for pid in st.session_state.get("arena_pids", []):
+        try:
+            os.killpg(os.getpgid(pid), signal.SIGTERM)
+        except Exception:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except Exception:
+                pass
+    st.session_state["arena_pids"] = []
 
 
 @st.cache_data(ttl=2)
 def get_available_rooms(session_rooms_key: str = ""):
-    """Detecta salas ativas ou arquivadas na pasta logs/."""
+    """Detecta salas ativas ou arquivadas na pasta de logs."""
     discovered = set()
-    if os.path.exists("logs"):
+    logs_dir = get_logs_dir()
+    if os.path.exists(logs_dir):
         suffixes = (
             "_match_feed.log",
             "_summary.log",
@@ -35,7 +53,7 @@ def get_available_rooms(session_rooms_key: str = ""):
             "_host_deck.txt",
             "_join_deck.txt",
         )
-        for fname in os.listdir("logs"):
+        for fname in os.listdir(logs_dir):
             for s in suffixes:
                 if fname.endswith(s):
                     room_id = fname[: -len(s)]
@@ -57,8 +75,9 @@ def render_arena_board():
         return
 
     room = st.selectbox("Inspecionar Sala:", available_rooms, key="arena_selected_room")
-    file_b1 = f"logs/{room}_Bot1.json"
-    file_b2 = f"logs/{room}_Bot2.json"
+    logs_dir = get_logs_dir()
+    file_b1 = os.path.join(logs_dir, f"{room}_Bot1.json")
+    file_b2 = os.path.join(logs_dir, f"{room}_Bot2.json")
     m1 = {}
     m2 = {}
     h1 = 40
@@ -120,9 +139,9 @@ def render_arena_board():
 
     st.write("")
     st.markdown("#### 📜 Feed de Ações em Tempo Real (Rolável)")
-    match_feed_log = f"logs/{room}_match_feed.log"
-    log1 = f"logs/{room}_Bot1_debug.log"
-    log2 = f"logs/{room}_Bot2_debug.log"
+    match_feed_log = os.path.join(logs_dir, f"{room}_match_feed.log")
+    log1 = os.path.join(logs_dir, f"{room}_Bot1_debug.log")
+    log2 = os.path.join(logs_dir, f"{room}_Bot2_debug.log")
     combined = []
     if os.path.exists(match_feed_log):
         feed_text = read_text_tail(match_feed_log, max_lines=60)
@@ -288,16 +307,18 @@ def render_tab_arena(deck_options=None):
     with col_b3:
         btn_clean = st.button("🧹 Limpar Histórico de Logs", use_container_width=True)
 
+    logs_dir = get_logs_dir()
+
     if btn_kill:
-        subprocess.run(["pkill", "-9", "-f", "bot_client.py"])
+        _terminate_arena_pids()
         active_rooms = set(st.session_state.get("rooms", []))
         st.session_state["rooms"] = []
-        if os.path.exists("logs"):
-            for f in os.listdir("logs"):
+        if os.path.exists(logs_dir):
+            for f in os.listdir(logs_dir):
                 if f.endswith("_Bot1.json"):
                     r_candidate = f[:-len("_Bot1.json")]
                     try:
-                        with open(os.path.join("logs", f), "r", encoding="utf-8") as jf:
+                        with open(os.path.join(logs_dir, f), "r", encoding="utf-8") as jf:
                             jd = json.load(jf)
                         if jd.get("metrics", {}).get("status") == "Jogando":
                             active_rooms.add(r_candidate)
@@ -307,8 +328,8 @@ def render_tab_arena(deck_options=None):
         for r_id in active_rooms:
             if not r_id:
                 continue
-            m1_path = os.path.join("logs", f"{r_id}_Bot1.json")
-            m2_path = os.path.join("logs", f"{r_id}_Bot2.json")
+            m1_path = os.path.join(logs_dir, f"{r_id}_Bot1.json")
+            m2_path = os.path.join(logs_dir, f"{r_id}_Bot2.json")
             m1, m2 = {}, {}
             if os.path.exists(m1_path):
                 try:
@@ -338,8 +359,8 @@ def render_tab_arena(deck_options=None):
                 h2 = m2.get("health", 40)
                 d1 = bot1_deck_slug
                 d2 = bot2_deck_slug
-                p1_d_file = os.path.join("logs", f"{r_id}_host_deck.txt")
-                p2_d_file = os.path.join("logs", f"{r_id}_join_deck.txt")
+                p1_d_file = os.path.join(logs_dir, f"{r_id}_host_deck.txt")
+                p2_d_file = os.path.join(logs_dir, f"{r_id}_join_deck.txt")
                 if os.path.exists(p1_d_file):
                     try:
                         with open(p1_d_file, "r", encoding="utf-8") as f:
@@ -369,10 +390,10 @@ def render_tab_arena(deck_options=None):
                 except Exception:
                     pass
 
-        if os.path.exists("logs"):
-            for f in os.listdir("logs"):
+        if os.path.exists(logs_dir):
+            for f in os.listdir(logs_dir):
                 if f.endswith("_Bot1.json") or f.endswith("_Bot2.json"):
-                    fp = os.path.join("logs", f)
+                    fp = os.path.join(logs_dir, f)
                     try:
                         with open(fp, "r", encoding="utf-8") as jf:
                             jd = json.load(jf)
@@ -382,62 +403,66 @@ def render_tab_arena(deck_options=None):
                             json.dump(jd, jf, indent=2)
                     except Exception:
                         pass
-        st.warning("🛑 Partidas interrompidas! Todos os processos de bots foram finalizados.")
+        st.warning("🛑 Partidas da Arena interrompidas! Processos da Arena finalizados.")
         st.rerun() if hasattr(st, "rerun") else st.experimental_rerun()
 
     if btn_clean:
-        subprocess.run(["pkill", "-9", "-f", "bot_client.py"])
-        if os.path.exists("logs"):
-            for f in os.listdir("logs"):
-                if f == "ismcts_decisions.jsonl":
+        _terminate_arena_pids()
+        if os.path.exists(logs_dir):
+            for f in os.listdir(logs_dir):
+                fp = os.path.join(logs_dir, f)
+                if os.path.isdir(fp) or f in _PROTECTED_ARENA_LOGS or f.startswith("Human_vs_Bot_"):
                     continue
                 try:
-                    os.remove(os.path.join("logs", f))
+                    os.remove(fp)
                 except Exception:
                     pass
         st.session_state["rooms"] = []
-        st.success("Histórico e arquivos de logs limpos com sucesso!")
+        st.success("Histórico e arquivos de logs da Arena limpos com sucesso!")
         st.rerun() if hasattr(st, "rerun") else st.experimental_rerun()
 
     if btn_start:
-        if "rooms" not in st.session_state:
-            st.session_state["rooms"] = []
+        os.makedirs(logs_dir, exist_ok=True)
+        st.session_state.setdefault("rooms", [])
+        st.session_state.setdefault("arena_pids", [])
         for i in range(num_matches):
             room_id = f"Treino_{uuid.uuid4().hex[:4]}_{i}"
             st.session_state["rooms"].append(room_id)
-            out1 = open(f"logs/{room_id}_Bot1_terminal.log", "w")
-            subprocess.Popen(
-                [
-                    "./venv/bin/python", "-u", "bot_client.py",
-                    "--room", room_id,
-                    "--deck", f"decks/{bot1_deck_slug}.json",
-                    "--role", "host",
-                    "--name", "Bot1",
-                    "--mcts-sims", "10",
-                    "--device", "cpu",
-                    "--torch-threads", "1"
-                ],
-                stdout=out1,
-                stderr=out1,
-                start_new_session=True,
-            )
+            with open(os.path.join(logs_dir, f"{room_id}_Bot1_terminal.log"), "w") as out1:
+                p1 = subprocess.Popen(
+                    [
+                        "./venv/bin/python", "-u", "bot_client.py",
+                        "--room", room_id,
+                        "--deck", f"decks/{bot1_deck_slug}.json",
+                        "--role", "host",
+                        "--name", "Bot1",
+                        "--mcts-sims", "10",
+                        "--device", "cpu",
+                        "--torch-threads", "1"
+                    ],
+                    stdout=out1,
+                    stderr=out1,
+                    start_new_session=True,
+                )
+            st.session_state["arena_pids"].append(p1.pid)
             time.sleep(0.1)
-            out2 = open(f"logs/{room_id}_Bot2_terminal.log", "w")
-            subprocess.Popen(
-                [
-                    "./venv/bin/python", "-u", "bot_client.py",
-                    "--room", room_id,
-                    "--deck", f"decks/{bot2_deck_slug}.json",
-                    "--role", "join",
-                    "--name", "Bot2",
-                    "--mcts-sims", "10",
-                    "--device", "cpu",
-                    "--torch-threads", "1"
-                ],
-                stdout=out2,
-                stderr=out2,
-                start_new_session=True,
-            )
+            with open(os.path.join(logs_dir, f"{room_id}_Bot2_terminal.log"), "w") as out2:
+                p2 = subprocess.Popen(
+                    [
+                        "./venv/bin/python", "-u", "bot_client.py",
+                        "--room", room_id,
+                        "--deck", f"decks/{bot2_deck_slug}.json",
+                        "--role", "join",
+                        "--name", "Bot2",
+                        "--mcts-sims", "10",
+                        "--device", "cpu",
+                        "--torch-threads", "1"
+                    ],
+                    stdout=out2,
+                    stderr=out2,
+                    start_new_session=True,
+                )
+            st.session_state["arena_pids"].append(p2.pid)
         st.success(f"{num_matches} partida(s) de alta velocidade iniciada(s)!")
 
     st.divider()

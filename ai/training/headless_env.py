@@ -10,11 +10,12 @@ import os
 import json
 import random
 import numpy as np
+from collections.abc import Mapping
 from typing import List, Dict, Any, Tuple, Optional
 import torch
 
 from ai.mcts.standard_mcts import MCTSEngine
-from ai.mcts.ismcts import calculate_adaptive_mcts_budget
+from ai.mcts.ismcts import ISMCTSEngine, calculate_adaptive_mcts_budget
 from ai.game_simulator import GameSimulator
 from ai.model import FaBPolicyValueNetwork
 from config.settings import SETTINGS, DATA_DIR, PROJECT_ROOT
@@ -89,12 +90,66 @@ class HeadlessSelfPlayLoop:
         opp_model: Optional[FaBPolicyValueNetwork] = None,
         mcts_sims: int = None,
         device: str = None,
+        training_mode: bool = False,
+        use_ismcts: bool = False,
     ):
         self.model = model
         self.opp_model = opp_model or model
         self.device = device or SETTINGS.device
         self.mcts_sims = mcts_sims or SETTINGS.mcts_simulations
+        self.training_mode = bool(training_mode)
+        self.use_ismcts = bool(use_ismcts)
         self.cards_db = _get_cards_db()
+
+    def _card_type(self, card: Any, meta: Optional[dict] = None) -> str:
+        cid_key = str(
+            (card.get("cardNumber") if isinstance(card, Mapping) else None)
+            or (meta.get("cardNumber") if isinstance(meta, Mapping) else None)
+            or (meta.get("name") if isinstance(meta, Mapping) else None)
+            or ""
+        ).lower().strip()
+        return str(
+            (card.get("type") if isinstance(card, Mapping) else None)
+            or (meta.get("type") if isinstance(meta, Mapping) else None)
+            or self.cards_db.get(cid_key, {}).get("type", "")
+        ).upper().strip()
+
+    @staticmethod
+    def _reset_weapons(weapons: Any) -> tuple:
+        out = []
+        for w in weapons or ():
+            if isinstance(w, Mapping):
+                d = dict(w)
+                d["used"] = False
+                out.append(ImmutableGameState(d))
+            else:
+                out.append(w)
+        return tuple(out)
+
+    @staticmethod
+    def _pay_reaction_cost(state: ImmutableGameState, cost: int, skip_hand_idx: int = -1) -> Tuple[List[Any], List[Any], int]:
+        res = state.get("playerResources", (0, 0))
+        floating = int(res[0]) if isinstance(res, (list, tuple)) and res else 0
+        hand = list(state.get("playerHand", ()))
+        pitch_zone = list(state.get("playerPitch", ()))
+        if floating < cost:
+            needed = cost - floating
+            indexed = [
+                (i, c, int(c["pitch"]) if isinstance(c, Mapping) and "pitch" in c else int(GameSimulator.extract_card_meta(c).get("pitch", 0)))
+                for i, c in enumerate(hand)
+                if i != skip_hand_idx
+            ]
+            indexed.sort(key=lambda item: -item[2])
+            pitched_idxs = set()
+            for i, c, p_val in indexed:
+                if needed > 0 and p_val > 0:
+                    floating += p_val
+                    needed -= p_val
+                    pitch_zone.append(c)
+                    pitched_idxs.add(i)
+            hand = [c for i, c in enumerate(hand) if i not in pitched_idxs]
+        floating = max(0, floating - cost)
+        return hand, pitch_zone, floating
 
     def _parse_deck(self, deck_name: str) -> Tuple[dict, List[dict], List[dict], List[dict]]:
         """
@@ -230,7 +285,7 @@ class HeadlessSelfPlayLoop:
         })
 
     def _get_legal_actions(self, state: ImmutableGameState) -> List[Dict[str, Any]]:
-        """Gera ações legais respeitando a fase atual (M ou B)."""
+        """Gera ações legais respeitando a fase atual (M, B, A, D, ARS)."""
         actions = []
         phase = str(state.get("turnPhase", state.get("phase", "M"))).upper()
 
@@ -242,15 +297,17 @@ class HeadlessSelfPlayLoop:
 
             # Pitch disponível na mão
             available_pitch = sum(
-                int(c["pitch"]) if isinstance(c, dict) and "pitch" in c else GameSimulator.extract_card_meta(c)["pitch"]
+                int(c["pitch"]) if isinstance(c, Mapping) and "pitch" in c else GameSimulator.extract_card_meta(c)["pitch"]
                 for c in hand
             )
             total_purchasing_power = floating + available_pitch
 
             if ap > 0:
-                # 1. Atacar com armas equipadas
+                # 1. Atacar com armas equipadas (uma vez por turno)
                 for wep_idx, wep in enumerate(state.get("playerWeapons", [])):
-                    w_meta = wep if (isinstance(wep, dict) and "cost" in wep and "power" in wep and "name" in wep) else GameSimulator.extract_card_meta(wep)
+                    if isinstance(wep, Mapping) and wep.get("used"):
+                        continue
+                    w_meta = wep if (isinstance(wep, Mapping) and "cost" in wep and "power" in wep and "name" in wep) else GameSimulator.extract_card_meta(wep)
                     cost = int(w_meta.get("cost", 0))
                     if total_purchasing_power >= cost:
                         actions.append({
@@ -266,7 +323,9 @@ class HeadlessSelfPlayLoop:
 
                 # 2. Jogar cartas da mão
                 for idx, card in enumerate(hand):
-                    meta = card if (isinstance(card, dict) and "cost" in card and "pitch" in card and "power" in card and "name" in card) else GameSimulator.extract_card_meta(card)
+                    meta = card if (isinstance(card, Mapping) and "cost" in card and "pitch" in card and "power" in card and "name" in card) else GameSimulator.extract_card_meta(card)
+                    if self._card_type(card, meta) in ("DR", "DEFENSE REACTION", "AR", "ATTACK REACTION"):
+                        continue
                     cost = int(meta.get("cost", 0))
                     # A carta gasta a si mesma se for jogada, então os outros cards fornecem pitch
                     pitch_others = total_purchasing_power - int(meta["pitch"])
@@ -285,6 +344,28 @@ class HeadlessSelfPlayLoop:
                             "raw": card
                         })
 
+                # 3. Jogar ataques do Arsenal
+                for ars_idx, card in enumerate(state.get("playerArsenal", [])):
+                    meta = card if (isinstance(card, Mapping) and "cost" in card and "power" in card and "name" in card) else GameSimulator.extract_card_meta(card)
+                    if self._card_type(card, meta) in ("DR", "DEFENSE REACTION", "AR", "ATTACK REACTION"):
+                        continue
+                    cost = int(meta.get("cost", 0))
+                    if total_purchasing_power >= cost:
+                        actions.append({
+                            "type": "arsenal",
+                            "name": meta["name"],
+                            "cardNumber": meta.get("cardNumber") or meta.get("name"),
+                            "card_idx": ars_idx,
+                            "slot_idx": ars_idx,
+                            "is_arsenal": True,
+                            "mode": 5,
+                            "cost": cost,
+                            "power": int(meta.get("power", 3)),
+                            "has_go_again": bool(meta.get("has_go_again", False)),
+                            "dominate": bool(meta.get("dominate", False)),
+                            "raw": card,
+                        })
+
             # Sempre pode passar prioridade
             actions.append({"type": "pass_priority", "mode": 31})
 
@@ -296,7 +377,9 @@ class HeadlessSelfPlayLoop:
             already_blocked_hand = int(active_chain.get("handCardsBlocked", 0)) if hasattr(active_chain, "get") else 0
 
             for eq_idx, eq in enumerate(state.get("playerEquipment", [])):
-                eq_meta = eq if (isinstance(eq, dict) and "defense" in eq and "name" in eq) else GameSimulator.extract_card_meta(eq)
+                if isinstance(eq, Mapping) and (eq.get("isBroken") or eq.get("broken")):
+                    continue
+                eq_meta = eq if (isinstance(eq, Mapping) and "defense" in eq and "name" in eq) else GameSimulator.extract_card_meta(eq)
                 def_val = int(eq_meta.get("defense", 0))
                 if def_val > 0:
                     actions.append({
@@ -313,14 +396,8 @@ class HeadlessSelfPlayLoop:
             if not (is_dominate and already_blocked_hand >= 1):
                 hand = list(state.get("playerHand", []))
                 for idx, card in enumerate(hand):
-                    meta = card if (isinstance(card, dict) and "defense" in card and "name" in card) else GameSimulator.extract_card_meta(card)
-                    cid_key = str((card.get("cardNumber") if isinstance(card, dict) else None) or meta.get("cardNumber") or meta.get("name") or "").lower().strip()
-                    ctype = str(
-                        (card.get("type") if isinstance(card, dict) else None)
-                        or meta.get("type")
-                        or self.cards_db.get(cid_key, {}).get("type", "")
-                    ).upper().strip()
-                    if ctype in ("DR", "DEFENSE REACTION"):
+                    meta = card if (isinstance(card, Mapping) and "defense" in card and "name" in card) else GameSimulator.extract_card_meta(card)
+                    if self._card_type(card, meta) in ("DR", "DEFENSE REACTION"):
                         continue
                     def_val = int(meta.get("defense", 0))
                     if def_val > 0:
@@ -333,6 +410,118 @@ class HeadlessSelfPlayLoop:
                             "defense": def_val,
                             "cards": [card][:1] if is_dominate else [card]
                         })
+
+        elif phase in ("A", "AR", "ATTACK_REACTION"):
+            actions.append({"type": "pass_priority", "mode": 31})
+            res = state.get("playerResources", (0, 0))
+            floating = int(res[0]) if isinstance(res, (list, tuple)) else 0
+            hand = list(state.get("playerHand", []))
+            available_pitch = sum(
+                int(c["pitch"]) if isinstance(c, Mapping) and "pitch" in c else GameSimulator.extract_card_meta(c)["pitch"]
+                for c in hand
+            )
+            total_power_res = floating + available_pitch
+            for idx, card in enumerate(hand):
+                meta = GameSimulator.extract_card_meta(card)
+                if self._card_type(card, meta) not in ("AR", "ATTACK REACTION"):
+                    continue
+                cost = int(meta.get("cost", 0))
+                if total_power_res - int(meta.get("pitch", 0)) >= cost or floating >= cost:
+                    actions.append({
+                        "type": "attack_reaction",
+                        "name": meta["name"],
+                        "cardNumber": meta.get("name"),
+                        "card_index": idx,
+                        "slot_idx": idx,
+                        "is_arsenal": False,
+                        "mode": 27,
+                        "cost": cost,
+                        "power": int(meta.get("power", 3) or 3),
+                        "raw": card,
+                    })
+            for ars_idx, card in enumerate(state.get("playerArsenal", [])):
+                meta = GameSimulator.extract_card_meta(card)
+                if self._card_type(card, meta) not in ("AR", "ATTACK REACTION"):
+                    continue
+                cost = int(meta.get("cost", 0))
+                if total_power_res >= cost:
+                    actions.append({
+                        "type": "attack_reaction",
+                        "name": meta["name"],
+                        "cardNumber": meta.get("name"),
+                        "card_index": ars_idx,
+                        "slot_idx": ars_idx,
+                        "is_arsenal": True,
+                        "mode": 27,
+                        "cost": cost,
+                        "power": int(meta.get("power", 3) or 3),
+                        "raw": card,
+                    })
+
+        elif phase in ("D", "DR", "DEFENSE_REACTION"):
+            actions.append({"type": "pass_priority", "mode": 31})
+            res = state.get("playerResources", (0, 0))
+            floating = int(res[0]) if isinstance(res, (list, tuple)) else 0
+            hand = list(state.get("playerHand", []))
+            available_pitch = sum(
+                int(c["pitch"]) if isinstance(c, Mapping) and "pitch" in c else GameSimulator.extract_card_meta(c)["pitch"]
+                for c in hand
+            )
+            total_power_res = floating + available_pitch
+            for idx, card in enumerate(hand):
+                meta = GameSimulator.extract_card_meta(card)
+                if self._card_type(card, meta) not in ("DR", "DEFENSE REACTION"):
+                    continue
+                cost = int(meta.get("cost", 0))
+                if total_power_res - int(meta.get("pitch", 0)) >= cost or floating >= cost:
+                    actions.append({
+                        "type": "defense_reaction",
+                        "name": meta["name"],
+                        "cardNumber": meta.get("name"),
+                        "card_index": idx,
+                        "slot_idx": idx,
+                        "is_arsenal": False,
+                        "mode": 28,
+                        "cost": cost,
+                        "defense": int(meta.get("defense", 3) or 3),
+                        "cards": [card],
+                        "raw": card,
+                    })
+            for ars_idx, card in enumerate(state.get("playerArsenal", [])):
+                meta = GameSimulator.extract_card_meta(card)
+                if self._card_type(card, meta) not in ("DR", "DEFENSE REACTION"):
+                    continue
+                cost = int(meta.get("cost", 0))
+                if total_power_res >= cost:
+                    actions.append({
+                        "type": "defense_reaction",
+                        "name": meta["name"],
+                        "cardNumber": meta.get("name"),
+                        "card_index": ars_idx,
+                        "slot_idx": ars_idx,
+                        "is_arsenal": True,
+                        "mode": 28,
+                        "cost": cost,
+                        "defense": int(meta.get("defense", 3) or 3),
+                        "cards": [card],
+                        "raw": card,
+                    })
+
+        elif phase in ("ARS", "ARSENAL"):
+            actions.append({"type": "pass_priority", "mode": 31})
+            if not state.get("playerArsenal"):
+                for idx, card in enumerate(state.get("playerHand", [])):
+                    meta = GameSimulator.extract_card_meta(card)
+                    actions.append({
+                        "type": "arsenal",
+                        "name": meta["name"],
+                        "cardNumber": meta.get("name"),
+                        "card_index": idx,
+                        "slot_idx": idx,
+                        "mode": 4,
+                        "raw": card,
+                    })
+
         else:
             actions.append({"type": "pass_priority", "mode": 31})
 
@@ -385,8 +574,8 @@ class HeadlessSelfPlayLoop:
             "opponentDeck": tuple(p1_deck),
             "playerEquipment": state.get("opponentEquipment", tuple()),
             "opponentEquipment": state.get("playerEquipment", tuple()),
-            "playerWeapons": state.get("opponentWeapons", tuple()),
-            "opponentWeapons": state.get("playerWeapons", tuple()),
+            "playerWeapons": self._reset_weapons(state.get("opponentWeapons", tuple())),
+            "opponentWeapons": self._reset_weapons(state.get("playerWeapons", tuple())),
             "playerPitch": tuple(),
             "opponentPitch": tuple(),
             "playerDiscard": state.get("opponentDiscard", tuple()),
@@ -409,8 +598,8 @@ class HeadlessSelfPlayLoop:
         }
         return state.without("_simulated_projected_damage", "currentAttackBuff").replace(**updates)
 
-    def _swap_perspective_for_defense(self, state: ImmutableGameState) -> ImmutableGameState:
-        """Inverte a perspectiva temporariamente para o defensor escolher seus bloqueios."""
+    def _swap_perspective(self, state: ImmutableGameState, target_phase: str, clear_combat: bool = False) -> ImmutableGameState:
+        """Inverte perspectiva entre atacante e defensor mantendo ou limpando a combat chain."""
         updates = {
             "playerHealth": state.get("opponentHealth", 40),
             "yourHealth": state.get("opponentHealth", 40),
@@ -432,44 +621,92 @@ class HeadlessSelfPlayLoop:
             "opponentArsenal": state.get("playerArsenal", tuple()),
             "playerHero": state.get("opponentHero", "hero2"),
             "opponentHero": state.get("playerHero", "hero1"),
-            "turnPhase": "B",
-            "phase": "B",
+            "turnPhase": target_phase,
+            "phase": target_phase,
             "opponentHandCount": len(state.get("playerHand", tuple())),
             "theirHandCount": len(state.get("playerHand", tuple())),
         }
+        if clear_combat:
+            updates["combatChainPower"] = 0
+            updates["activeChainLink"] = ImmutableGameState({})
+            return state.without("_simulated_projected_damage", "currentAttackBuff").replace(**updates)
         return state.replace(**updates)
+
+    def _swap_perspective_for_defense(self, state: ImmutableGameState) -> ImmutableGameState:
+        """Inverte a perspectiva temporariamente para o defensor escolher seus bloqueios."""
+        return self._swap_perspective(state, "B", clear_combat=False)
 
     def _swap_perspective_back_to_attacker(self, state: ImmutableGameState, has_go_again: bool) -> ImmutableGameState:
         """Retorna a perspectiva para o atacante após a resolução do combate."""
-        updates = {
-            "playerHealth": state.get("opponentHealth", 40),
-            "yourHealth": state.get("opponentHealth", 40),
-            "opponentHealth": state.get("playerHealth", 40),
-            "theirHealth": state.get("playerHealth", 40),
-            "playerHand": state.get("opponentHand", tuple()),
-            "opponentHand": state.get("playerHand", tuple()),
-            "playerDeck": state.get("opponentDeck", tuple()),
-            "opponentDeck": state.get("playerDeck", tuple()),
-            "playerEquipment": state.get("opponentEquipment", tuple()),
-            "opponentEquipment": state.get("playerEquipment", tuple()),
-            "playerWeapons": state.get("opponentWeapons", tuple()),
-            "opponentWeapons": state.get("playerWeapons", tuple()),
-            "playerPitch": state.get("opponentPitch", tuple()),
-            "opponentPitch": state.get("playerPitch", tuple()),
-            "playerDiscard": state.get("opponentDiscard", tuple()),
-            "opponentDiscard": state.get("playerDiscard", tuple()),
-            "playerArsenal": state.get("opponentArsenal", tuple()),
-            "opponentArsenal": state.get("playerArsenal", tuple()),
-            "playerHero": state.get("opponentHero", "hero2"),
-            "opponentHero": state.get("playerHero", "hero1"),
-            "turnPhase": "M",
-            "phase": "M",
-            "opponentHandCount": len(state.get("playerHand", tuple())),
-            "theirHandCount": len(state.get("playerHand", tuple())),
-            "combatChainPower": 0,
-            "activeChainLink": ImmutableGameState({}),
-        }
-        return state.without("_simulated_projected_damage", "currentAttackBuff").replace(**updates)
+        return self._swap_perspective(state, "M", clear_combat=True)
+
+    def _run_search(
+        self,
+        engine: Any,
+        state: ImmutableGameState,
+        legal_actions: List[Dict[str, Any]],
+        num_sims: int,
+        state_vec: np.ndarray,
+        training_mode: bool,
+        use_ismcts: bool,
+    ) -> Tuple[int, np.ndarray, Optional[np.ndarray]]:
+        """Executa MCTSEngine ou ISMCTSEngine (com opponentHand mascarada) e extrai policy_k."""
+        if use_ismcts:
+            opp_cnt = len(state.get("opponentHand", ()))
+            search_state = state.replace(opponentHand=tuple(), opponentHandCount=opp_cnt, theirHandCount=opp_cnt)
+            best_idx, policy_probs, _ = engine.search_single_tree_ismcts(
+                search_state, legal_actions, num_simulations=num_sims, training_mode=training_mode
+            )
+        else:
+            best_idx, policy_probs = engine.search(
+                state, legal_actions, num_simulations=num_sims, training_mode=training_mode,
+                state_vec=state_vec, adaptive_budget=False,
+            )
+        if not policy_probs.any() or sum(policy_probs) == 0:
+            policy_probs = np.ones(32, dtype=np.float32) / 32.0
+        raw_pk = getattr(engine, "last_policy_k", None)
+        policy_k = raw_pk.copy() if isinstance(raw_pk, np.ndarray) else None
+        full_policy = np.zeros(32, dtype=np.float32)
+        full_policy[:min(32, len(policy_probs))] = policy_probs[:32]
+        return best_idx, full_policy, policy_k
+
+    def _maybe_arsenal_and_end_turn(
+        self,
+        state: ImmutableGameState,
+        active_player: int,
+        engine: Any,
+        trajectory: List[Any],
+        training_mode: bool,
+        use_ismcts: bool,
+    ) -> Tuple[ImmutableGameState, int]:
+        """Executa janela Phase ARS se mão não-vazia e arsenal vazio, depois faz upkeep e troca turno."""
+        if state.get("playerHand") and not state.get("playerArsenal"):
+            ars_state = state.replace(turnPhase="ARS", phase="ARS")
+            ars_actions = self._get_legal_actions(ars_state)
+            if len(ars_actions) > 1:
+                ars_vec = FaBPolicyValueNetwork.extract_state_vector(ars_state)
+                ars_sims = calculate_adaptive_mcts_budget(
+                    base_sims=max(3, self.mcts_sims // 2), legal_actions=ars_actions, state=ars_state
+                )
+                ars_best, ars_policy, ars_pk = self._run_search(
+                    engine, ars_state, ars_actions, ars_sims, ars_vec, training_mode, use_ismcts
+                )
+                ars_dec = build_decision(ars_state, candidates=ars_actions, include_pass=False, player_id=active_player)
+                ars_eval = float(ars_state.get("playerHealth", 40)) - float(ars_state.get("opponentHealth", 40))
+                trajectory.append(_TrajectoryStep((ars_vec, ars_policy, active_player, ars_eval, 0.0, 0.0), decision=ars_dec, policy_k=ars_pk))
+                chosen = ars_actions[ars_best if ars_best < len(ars_actions) else 0]
+                if chosen.get("type") == "arsenal":
+                    hand = list(ars_state.get("playerHand", ()))
+                    c_idx = int(chosen.get("card_index", -1))
+                    if 0 <= c_idx < len(hand):
+                        ars_card = hand.pop(c_idx)
+                        state = ars_state.replace(
+                            playerHand=tuple(hand),
+                            playerArsenal=(ars_card,),
+                            playerArse=(ars_card,),
+                        )
+        state = self._upkeep_and_swap(state)
+        return state, (2 if active_player == 1 else 1)
 
     def play_game(
         self,
@@ -477,17 +714,30 @@ class HeadlessSelfPlayLoop:
         deck2: str,
         opp_model: Optional[FaBPolicyValueNetwork] = None,
         seed: Optional[int] = None,
+        training_mode: Optional[bool] = None,
+        use_ismcts: Optional[bool] = None,
     ) -> Tuple[List[Any], int]:
         """
         Executa uma partida completa e retorna a trajetória e o vencedor:
         winner = 1 (P1 venceu), 2 (P2 venceu), ou 0 (empate/timeout).
         Suporta rede de oponente distinta (opp_model) para arenas entre checkpoints.
         """
+        if seed is not None:
+            random.seed(seed)
+            np.random.seed(seed & 0xFFFFFFFF)
+
+        eff_training_mode = self.training_mode if training_mode is None else bool(training_mode)
+        eff_use_ismcts = self.use_ismcts if use_ismcts is None else bool(use_ismcts)
+
         state = self._init_state(deck1, deck2, seed=seed)
 
         p2_model = opp_model or self.opp_model
-        mcts1 = MCTSEngine(self.model, device=self.device)
-        mcts2 = MCTSEngine(p2_model, device=self.device)
+        if eff_use_ismcts:
+            mcts1 = ISMCTSEngine(self.model, device=self.device, num_worlds=1, concurrency_mode="sequential")
+            mcts2 = ISMCTSEngine(p2_model, device=self.device, num_worlds=1, concurrency_mode="sequential")
+        else:
+            mcts1 = MCTSEngine(self.model, device=self.device)
+            mcts2 = MCTSEngine(p2_model, device=self.device)
 
         trajectory = []
         turn = 0
@@ -509,30 +759,35 @@ class HeadlessSelfPlayLoop:
                     legal_actions=legal_actions,
                     state=state,
                 )
-                best_idx, policy_probs = mcts.search(state, legal_actions, num_simulations=adaptive_sims, state_vec=vec, adaptive_budget=False)
-                if not policy_probs.any() or sum(policy_probs) == 0:
-                    policy_probs = np.ones(32, dtype=np.float32) / 32.0
-
-                raw_pk = getattr(mcts, "last_policy_k", None)
-                policy_k = raw_pk.copy() if isinstance(raw_pk, np.ndarray) else None
+                best_idx, full_policy, policy_k = self._run_search(
+                    mcts, state, legal_actions, adaptive_sims, vec, eff_training_mode, eff_use_ismcts
+                )
                 decision = build_decision(state, candidates=legal_actions, include_pass=False, player_id=active_player)
 
                 action_idx = best_idx if best_idx < len(legal_actions) else 0
                 action = legal_actions[action_idx]
-
-                full_policy = np.zeros(32, dtype=np.float32)
-                full_policy[:min(32, len(policy_probs))] = policy_probs[:32]
 
                 pre_p_hp = float(state.get("playerHealth", 40))
                 pre_o_hp = float(state.get("opponentHealth", 40))
                 board_eval = pre_p_hp - pre_o_hp
 
                 if action.get("type") == "pass_priority":
-                    # Fim do turno do jogador ativo: upkeep e passa a vez
+                    # Fim do turno do jogador ativo: Phase ARS opcional -> upkeep e passa a vez
                     trajectory.append(_TrajectoryStep((vec, full_policy, active_player, board_eval, 0.0, 0.0), decision=decision, policy_k=policy_k))
-                    state = self._upkeep_and_swap(state)
-                    active_player = 2 if active_player == 1 else 1
+                    state, active_player = self._maybe_arsenal_and_end_turn(
+                        state, active_player, mcts, trajectory, eff_training_mode, eff_use_ismcts
+                    )
                 else:
+                    # Marca arma como usada neste turno (once-per-turn)
+                    if action.get("type") == "weapon":
+                        w_idx = int(action.get("slot_idx", -1))
+                        weps = list(state.get("playerWeapons", ()))
+                        if 0 <= w_idx < len(weps) and isinstance(weps[w_idx], Mapping):
+                            w_upd = dict(weps[w_idx])
+                            w_upd["used"] = True
+                            weps[w_idx] = ImmutableGameState(w_upd)
+                            state = state.replace(playerWeapons=tuple(weps))
+
                     # Executa o ataque via GameSimulator sem liquidar dano heurístico antecipado
                     has_go_again = bool(action.get("has_go_again", False))
                     state, _ = GameSimulator.simulate_step(
@@ -548,7 +803,7 @@ class HeadlessSelfPlayLoop:
                     if state.get("opponentHealth", 40) <= 0:
                         break
 
-                    # Transição para a defesa do oponente (Phase B)
+                    # ── 2. Fase de Bloqueio (B) ──────────────────────
                     defending_player = 2 if active_player == 1 else 1
                     state = self._swap_perspective_for_defense(state)
 
@@ -562,30 +817,107 @@ class HeadlessSelfPlayLoop:
                         legal_actions=def_actions,
                         state=state,
                     )
-                    def_best_idx, def_policy = def_mcts.search(state, def_actions, num_simulations=adaptive_def_sims, state_vec=def_vec, adaptive_budget=False)
-                    if not def_policy.any() or sum(def_policy) == 0:
-                        def_policy = np.ones(32, dtype=np.float32) / 32.0
-
-                    raw_def_pk = getattr(def_mcts, "last_policy_k", None)
-                    def_policy_k = raw_def_pk.copy() if isinstance(raw_def_pk, np.ndarray) else None
+                    def_best_idx, def_full_policy, def_policy_k = self._run_search(
+                        def_mcts, state, def_actions, adaptive_def_sims, def_vec, eff_training_mode, eff_use_ismcts
+                    )
                     def_decision = build_decision(state, candidates=def_actions, include_pass=False, player_id=defending_player)
 
                     def_idx = def_best_idx if def_best_idx < len(def_actions) else 0
                     def_action = def_actions[def_idx]
 
-                    def_full_policy = np.zeros(32, dtype=np.float32)
-                    def_full_policy[:min(32, len(def_policy))] = def_policy[:32]
-
                     def_pre_p_hp = float(state.get("playerHealth", 40))
                     def_pre_o_hp = float(state.get("opponentHealth", 40))
                     def_board_eval = def_pre_p_hp - def_pre_o_hp
 
-                    # Resolução única do combate/bloqueio (tanto block quanto pass_priority)
+                    # Resolução do bloqueio (atualiza durabilidade de equipamentos e dano projetado)
                     state = GameSimulator.simulate_defense(state, def_action)
 
                     def_post_p_hp = float(state.get("playerHealth", def_pre_p_hp))
                     def_step_delta_hp = def_post_p_hp - def_pre_p_hp
                     trajectory.append(_TrajectoryStep((def_vec, def_full_policy, defending_player, def_board_eval, def_step_delta_hp, 0.0), decision=def_decision, policy_k=def_policy_k))
+
+                    # ── 3. Fase de Attack Reaction (A) se atacante tiver AR jogável ─
+                    ar_state = self._swap_perspective(state, "A", clear_combat=False)
+                    ar_actions = self._get_legal_actions(ar_state)
+                    if len(ar_actions) > 1:
+                        ar_vec = FaBPolicyValueNetwork.extract_state_vector(ar_state)
+                        ar_sims = calculate_adaptive_mcts_budget(
+                            base_sims=base_def_sims, legal_actions=ar_actions, state=ar_state
+                        )
+                        ar_best, ar_policy, ar_pk = self._run_search(
+                            mcts, ar_state, ar_actions, ar_sims, ar_vec, eff_training_mode, eff_use_ismcts
+                        )
+                        ar_dec = build_decision(ar_state, candidates=ar_actions, include_pass=False, player_id=active_player)
+                        ar_chosen = ar_actions[ar_best if ar_best < len(ar_actions) else 0]
+                        ar_eval = float(ar_state.get("playerHealth", 40)) - float(ar_state.get("opponentHealth", 40))
+                        ar_dmg = 0.0
+                        if ar_chosen.get("type") == "attack_reaction":
+                            cost = int(ar_chosen.get("cost", 0))
+                            is_ars = bool(ar_chosen.get("is_arsenal", False))
+                            c_idx = int(ar_chosen.get("card_index", -1))
+                            hand, pitch_z, flt = self._pay_reaction_cost(ar_state, cost, skip_hand_idx=-1 if is_ars else c_idx)
+                            discard_z = list(ar_state.get("playerDiscard", ()))
+                            ars_z = list(ar_state.get("playerArsenal", ()))
+                            if is_ars and 0 <= c_idx < len(ars_z):
+                                discard_z.append(ars_z.pop(c_idx))
+                            elif not is_ars and ar_chosen.get("raw") in hand:
+                                hand.remove(ar_chosen.get("raw"))
+                                discard_z.append(ar_chosen.get("raw"))
+                            chain = dict(ar_state.get("activeChainLink", {}))
+                            bonus = int(ar_chosen.get("power", 3) or 3)
+                            new_pwr = int(chain.get("totalPower", ar_state.get("combatChainPower", 0))) + bonus
+                            total_def = int(chain.get("totalDefense", 0))
+                            prev_proj = int(ar_state.get("_simulated_projected_damage", 0))
+                            new_proj = max(0, new_pwr - total_def)
+                            extra_dmg = max(0, new_proj - prev_proj)
+                            new_opp_hp = max(0, int(ar_state.get("opponentHealth", 40)) - extra_dmg)
+                            chain["totalPower"] = new_pwr
+                            chain["power"] = new_pwr
+                            ar_dmg = float(extra_dmg)
+                            ar_state = ar_state.replace(
+                                playerHand=tuple(hand),
+                                playerPitch=tuple(pitch_z),
+                                playerDiscard=tuple(discard_z),
+                                playerArsenal=tuple(ars_z),
+                                playerResources=(flt, 0),
+                                combatChainPower=new_pwr,
+                                activeChainLink=ImmutableGameState(chain),
+                                opponentHealth=new_opp_hp,
+                                theirHealth=new_opp_hp,
+                                _simulated_projected_damage=new_proj,
+                            )
+                        trajectory.append(_TrajectoryStep((ar_vec, ar_policy, active_player, ar_eval, ar_dmg, ar_dmg), decision=ar_dec, policy_k=ar_pk))
+                        state = self._swap_perspective(ar_state, "D", clear_combat=False)
+                    else:
+                        state = state.replace(turnPhase="D", phase="D")
+
+                    # ── 4. Fase de Defense Reaction (D) se defensor tiver DR jogável ─
+                    dr_actions = self._get_legal_actions(state)
+                    if len(dr_actions) > 1:
+                        dr_vec = FaBPolicyValueNetwork.extract_state_vector(state)
+                        dr_sims = calculate_adaptive_mcts_budget(
+                            base_sims=base_def_sims, legal_actions=dr_actions, state=state
+                        )
+                        dr_best, dr_policy, dr_pk = self._run_search(
+                            def_mcts, state, dr_actions, dr_sims, dr_vec, eff_training_mode, eff_use_ismcts
+                        )
+                        dr_dec = build_decision(state, candidates=dr_actions, include_pass=False, player_id=defending_player)
+                        dr_chosen = dr_actions[dr_best if dr_best < len(dr_actions) else 0]
+                        dr_pre_hp = float(state.get("playerHealth", 40))
+                        dr_eval = dr_pre_hp - float(state.get("opponentHealth", 40))
+                        if dr_chosen.get("type") == "defense_reaction":
+                            cost = int(dr_chosen.get("cost", 0))
+                            is_ars = bool(dr_chosen.get("is_arsenal", False))
+                            c_idx = int(dr_chosen.get("card_index", -1))
+                            hand, pitch_z, flt = self._pay_reaction_cost(state, cost, skip_hand_idx=-1 if is_ars else c_idx)
+                            state = state.replace(
+                                playerHand=tuple(hand),
+                                playerPitch=tuple(pitch_z),
+                                playerResources=(flt, 0),
+                            )
+                            state = GameSimulator.simulate_defense(state, dr_chosen)
+                        dr_delta_hp = float(state.get("playerHealth", dr_pre_hp)) - dr_pre_hp
+                        trajectory.append(_TrajectoryStep((dr_vec, dr_policy, defending_player, dr_eval, dr_delta_hp, 0.0), decision=dr_dec, policy_k=dr_pk))
 
                     # Retorna perspectiva para o atacante e atualiza dano real causado no passo do ataque
                     state = self._swap_perspective_back_to_attacker(state, has_go_again=has_go_again)
@@ -598,10 +930,11 @@ class HeadlessSelfPlayLoop:
                     if state.get("opponentHealth", 40) <= 0:
                         break
 
-                    # Se o ataque não tinha go-again ou se os APs acabaram, passa a vez
+                    # Se o ataque não tinha go-again ou se os APs acabaram, Phase ARS opcional e passa a vez
                     if not has_go_again or state.get("playerAP", 0) <= 0:
-                        state = self._upkeep_and_swap(state)
-                        active_player = 2 if active_player == 1 else 1
+                        state, active_player = self._maybe_arsenal_and_end_turn(
+                            state, active_player, mcts, trajectory, eff_training_mode, eff_use_ismcts
+                        )
 
             else:
                 # Fallback para fases não mapeadas

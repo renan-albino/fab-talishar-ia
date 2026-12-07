@@ -93,13 +93,14 @@ class FaBCardTransformerNetwork(nn.Module):
             action_dim = action_dim or SETTINGS.action_dim
             hidden_dim = hidden_dim or SETTINGS.hidden_dim
             dropout = dropout if dropout is not None else SETTINGS.dropout
+            num_layers = num_layers or getattr(SETTINGS, "num_layers", 2)
         except Exception:
             state_dim = state_dim or STATE_DIM
             action_dim = action_dim or ACTION_DIM
             hidden_dim = hidden_dim or 256
             dropout = dropout if dropout is not None else 0.1
+            num_layers = num_layers or 2
 
-        num_layers = num_layers or 2
         num_heads = num_heads or 4
 
         # Garante que hidden_dim seja divisível pelo número de cabeças
@@ -341,28 +342,63 @@ class FaBCardTransformerNetwork(nn.Module):
         if k == 0:
             return np.zeros(0, dtype=np.float32), 0.0
 
-        if self.training:
+        was_training = self.training
+        if was_training:
             self.eval()
+        dev = torch.device(device) if device else self.slot_zones.device
         obs = decision.obs
         kinds = np.array([int(a.kind) for a in legal_actions], dtype=np.int64)
         t_idxs = np.array([int(a.token_idx) for a in legal_actions], dtype=np.int64)
         feats = np.stack([np.asarray(a.features, dtype=np.float32)[:8] for a in legal_actions], axis=0)
 
-        with torch.inference_mode():
-            logits, val = self.forward_pointer(
-                token_card_ids=torch.from_numpy(np.asarray(obs.token_card_ids)),
-                token_zones=torch.from_numpy(np.asarray(obs.token_zones)),
-                token_owners=torch.from_numpy(np.asarray(obs.token_owners)),
-                token_scalars=torch.from_numpy(np.asarray(obs.token_scalars, dtype=np.float32)),
-                global_vec=torch.from_numpy(np.asarray(obs.global_vec, dtype=np.float32)),
-                act_kinds=torch.from_numpy(kinds),
-                act_token_idxs=torch.from_numpy(t_idxs),
-                act_features=torch.from_numpy(feats),
-            )
-            probs_t = F.softmax(logits, dim=-1)
-            probs = probs_t.cpu().numpy()[0]
-            value = float(val.cpu().item())
-        return probs, value
+        try:
+            with torch.inference_mode():
+                logits, val = self.forward_pointer(
+                    token_card_ids=torch.from_numpy(np.asarray(obs.token_card_ids)).to(dev),
+                    token_zones=torch.from_numpy(np.asarray(obs.token_zones)).to(dev),
+                    token_owners=torch.from_numpy(np.asarray(obs.token_owners)).to(dev),
+                    token_scalars=torch.from_numpy(np.asarray(obs.token_scalars, dtype=np.float32)).to(dev),
+                    global_vec=torch.from_numpy(np.asarray(obs.global_vec, dtype=np.float32)).to(dev),
+                    act_kinds=torch.from_numpy(kinds).to(dev),
+                    act_token_idxs=torch.from_numpy(t_idxs).to(dev),
+                    act_features=torch.from_numpy(feats).to(dev),
+                )
+                probs_t = F.softmax(logits, dim=-1)
+                probs = probs_t.cpu().numpy()[0]
+                value = float(val.cpu().item())
+            return probs, value
+        finally:
+            self.train(was_training)
+
+    def predict_observation_values(
+        self,
+        states: List[Mapping[str, Any]],
+        device: Optional[str] = None,
+    ) -> List[float]:
+        """Avalia uma lista de estados brutos via Observation estruturada e retorna values [-1, 1]."""
+        if not states:
+            return []
+        from ai.env.decision import build_observation
+
+        was_training = self.training
+        if was_training:
+            self.eval()
+        dev = torch.device(device) if device else self.slot_zones.device
+        obs_list = [build_observation(st) for st in states]
+        try:
+            with torch.inference_mode():
+                token_card_ids = torch.from_numpy(np.stack([np.asarray(o.token_card_ids) for o in obs_list], axis=0)).to(dev)
+                token_zones = torch.from_numpy(np.stack([np.asarray(o.token_zones) for o in obs_list], axis=0)).to(dev)
+                token_owners = torch.from_numpy(np.stack([np.asarray(o.token_owners) for o in obs_list], axis=0)).to(dev)
+                token_scalars = torch.from_numpy(np.stack([np.asarray(o.token_scalars, dtype=np.float32) for o in obs_list], axis=0)).to(dev)
+                global_vec = torch.from_numpy(np.stack([np.asarray(o.global_vec, dtype=np.float32) for o in obs_list], axis=0)).to(dev)
+                _, fused = self.encode_observation_tokens(
+                    token_card_ids, token_zones, token_owners, token_scalars, global_vec
+                )
+                vals = self.value_head(self.value_dropout(fused)).squeeze(-1).cpu().tolist()
+                return [float(vals)] if isinstance(vals, (int, float)) else [float(v) for v in vals]
+        finally:
+            self.train(was_training)
 
     def _encode_fused(self, x: torch.Tensor) -> torch.Tensor:
         batch_size = x.shape[0]
@@ -854,6 +890,27 @@ def get_device() -> torch.device:
     return torch.device("cpu")
 
 
+def atomic_torch_save(state_dict: Any, filepath: str) -> None:
+    """Salva checkpoint PyTorch atomicamente com file_lock + .tmp + os.replace."""
+    from ai.experience_collector import file_lock
+
+    parent = os.path.dirname(filepath)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    tmp_path = f"{filepath}.tmp.{os.getpid()}"
+    with file_lock(filepath):
+        try:
+            torch.save(state_dict, tmp_path)
+            os.replace(tmp_path, filepath)
+        except Exception:
+            if os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
+            raise
+
+
 def create_model(
     checkpoint_path: str = None,
     device: str = None,
@@ -861,27 +918,62 @@ def create_model(
 ) -> Tuple[FaBCardTransformerNetwork, torch.device]:
     """
     Cria ou carrega um modelo FaBCardTransformerNetwork (v2).
-    Se nenhum checkpoint existir, inicializa com pesos aleatórios e salva em data/model_latest.pt.
+    Infere dimensões do checkpoint carregado para portabilidade entre perfis de hardware.
     """
     dev = torch.device(device) if device else get_device()
     base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
     if not checkpoint_path:
         env_ckpt_dir = os.environ.get("FAB_CHECKPOINT_DIR")
-        checkpoint_path = (
-            os.path.join(env_ckpt_dir, "model_latest.pt")
-            if env_ckpt_dir
-            else os.path.join(base_dir, "data", "model_latest.pt")
-        )
+        if env_ckpt_dir:
+            teacher_path = os.path.join(env_ckpt_dir, "teacher_latest.pt")
+            legacy_path = os.path.join(env_ckpt_dir, "model_latest.pt")
+        else:
+            try:
+                from config.settings import SETTINGS
+                teacher_path = SETTINGS.teacher_checkpoint
+            except Exception:
+                teacher_path = os.path.join(base_dir, "data", "checkpoints", "teacher_latest.pt")
+            legacy_path = os.path.join(base_dir, "data", "model_latest.pt")
 
-    model = FaBCardTransformerNetwork().to(dev)
+        if os.path.exists(legacy_path) and (
+            not os.path.exists(teacher_path)
+            or os.path.getmtime(legacy_path) > os.path.getmtime(teacher_path)
+        ):
+            checkpoint_path = legacy_path
+        else:
+            checkpoint_path = teacher_path
 
     if checkpoint_path and os.path.exists(checkpoint_path):
         try:
-            state_dict = torch.load(checkpoint_path, map_location=dev, weights_only=True)
+            loaded = torch.load(checkpoint_path, map_location=dev, weights_only=True)
+            state_dict = (
+                loaded["model_state_dict"]
+                if isinstance(loaded, dict) and "model_state_dict" in loaded
+                else loaded
+            )
+            inferred_hidden = (
+                int(state_dict["global_proj.0.weight"].shape[0])
+                if "global_proj.0.weight" in state_dict
+                else None
+            )
+            inferred_action = (
+                int(state_dict["policy_head.3.weight"].shape[0])
+                if "policy_head.3.weight" in state_dict
+                else None
+            )
+            inferred_layers = (
+                max((int(k.split(".")[2]) for k in state_dict if k.startswith("transformer.layers.")), default=1) + 1
+            )
+            model = FaBCardTransformerNetwork(
+                hidden_dim=inferred_hidden,
+                action_dim=inferred_action,
+                num_layers=inferred_layers,
+            ).to(dev)
             model.load_state_dict(state_dict, strict=strict_load)
             print(f"[Modelo] ✓ Checkpoint v2 carregado (100%): {checkpoint_path}")
         except Exception as e:
+            model = FaBCardTransformerNetwork().to(dev)
             bak_path = f"{checkpoint_path}.corrupted.bak"
             logging.error(f"[Modelo] ⚠ Falha ao carregar checkpoint '{checkpoint_path}': {e}. Criando backup '{bak_path}' e mantendo checkpoint sem sobrescrita.")
             print(f"[Modelo] ⚠ Checkpoint incompatível ou corrompido ({e}). Criando backup em: {bak_path}. NÃO sobrescrevendo o arquivo original.")
@@ -892,9 +984,8 @@ def create_model(
             print(f"[Modelo] {model.model_info()}")
             return model, dev
     else:
-        # Salva o novo modelo limpo em data/model_latest.pt
-        os.makedirs(os.path.dirname(checkpoint_path) if os.path.dirname(checkpoint_path) else ".", exist_ok=True)
-        torch.save(model.state_dict(), checkpoint_path)
+        model = FaBCardTransformerNetwork().to(dev)
+        atomic_torch_save(model.state_dict(), checkpoint_path)
         print(f"[Modelo] ✓ Novo modelo v2 inicializado e salvo em: {checkpoint_path}")
 
     print(f"[Modelo] {model.model_info()}")

@@ -65,6 +65,9 @@ def select_best_attack(engine: Any, state: dict, unpayable_set: Optional[set] = 
     Seleciona o melhor candidato de ataque (da mão, equipamento, arma, arsenal, banish, cemitério ou aliados),
     aplicando poda de Action Points, encadeamento de Go Again e refinamento via ISMCTS / MCTS.
     """
+    engine.last_attack_policy_dist = None
+    engine.last_attack_policy_k = None
+    engine.last_attack_candidates = []
     if unpayable_set is None:
         unpayable_set = set()
     turn_plan = engine.strategy.analyze_turn_plan(state)
@@ -480,6 +483,7 @@ def select_best_attack(engine: Any, state: dict, unpayable_set: Optional[set] = 
         # Se não possui Action Points disponíveis, apenas ações Instantâneas (custo 0 de AP) podem ser jogadas
         candidates = [c for c in candidates if c.get("is_instant") is True or c.get("ap_cost") == 0]
 
+    candidates.sort(key=lambda x: x["score"], reverse=True)
     engine.last_attack_candidates = list(candidates)
     if not candidates:
         return None
@@ -496,15 +500,39 @@ def select_best_attack(engine: Any, state: dict, unpayable_set: Optional[set] = 
 
         # Usa ISMCTS quando o oponente tem cartas na mão (informação imperfeita real)
         if opp_hand_count > 0:
-            best_idx, policy_dist, ismcts_log = engine.ismcts.search_ismcts(
-                state=state,
-                legal_actions=candidates,
-                num_simulations=engine.num_mcts_sims,
+            use_single_tree = (
+                getattr(engine, "model", None) is not None
+                and hasattr(engine.model, "evaluate_decision")
+                and hasattr(engine.ismcts, "search_single_tree_ismcts")
             )
+            if use_single_tree:
+                try:
+                    best_idx, policy_dist, ismcts_log = engine.ismcts.search_single_tree_ismcts(
+                        state=state,
+                        legal_actions=candidates,
+                        num_simulations=engine.num_mcts_sims,
+                    )
+                except Exception:
+                    best_idx, policy_dist, ismcts_log = engine.ismcts.search_ismcts(
+                        state=state,
+                        legal_actions=candidates,
+                        num_simulations=engine.num_mcts_sims,
+                    )
+            else:
+                best_idx, policy_dist, ismcts_log = engine.ismcts.search_ismcts(
+                    state=state,
+                    legal_actions=candidates,
+                    num_simulations=engine.num_mcts_sims,
+                )
+            policy_k = getattr(engine.ismcts, "last_policy_k", None)
+            engine.last_attack_policy_dist = policy_dist
+            engine.last_attack_policy_k = policy_k
             # Enriquece a ação escolhida com metadados ISMCTS para logging no bot
             chosen = candidates[best_idx]
             chosen["_ismcts_log"] = ismcts_log
             chosen["_policy_dist"] = policy_dist
+            if policy_k is not None:
+                chosen["_policy_k"] = policy_k
 
             # ── Persistência de Telemetria ISMCTS Direta ──────────
             try:
@@ -524,9 +552,13 @@ def select_best_attack(engine: Any, state: dict, unpayable_set: Optional[set] = 
                 legal_actions=candidates,
                 num_simulations=engine.num_mcts_sims,
             )
+            policy_k = getattr(engine.mcts, "last_policy_k", None)
+            engine.last_attack_policy_dist = policy_dist
+            engine.last_attack_policy_k = policy_k
             chosen = candidates[best_mcts_idx]
             chosen["_policy_dist"] = policy_dist
+            if policy_k is not None:
+                chosen["_policy_k"] = policy_k
             return chosen
 
-    candidates.sort(key=lambda x: x["score"], reverse=True)
     return candidates[0]

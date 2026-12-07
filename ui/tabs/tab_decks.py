@@ -162,4 +162,4 @@ def render_tab_decks(saved_decks=None, deck_options=None):
                 st.error("### ⚠️ Erros de Validação do Deck\n" + "\n".join(f"• **{e}**" for e in st.session_state["import_errors"]))
                 st.info("💡 Corrija as inconsistências na caixa de texto ao lado e clique novamente em 'Importar e Validar Deck'.")
             else:
-                st.info("""💡 **Validador Estrito do Talishar:**\n- Validação automática de 10.000+ cartas suportadas no motor\n- Reconhecimento de Hero e slots de equipamentos (Head, Chest, Arms, Legs, Weapons)\n- Trava de importação se houver cartas não suportadas\n- Preservação do texto para correção imediata""")
+                st.info("""💡 **Validador Estrito do Talishar:**\n- Validação automática de 5.400+ cartas suportadas no motor\n- Reconhecimento de Hero e slots de equipamentos (Head, Chest, Arms, Legs, Weapons)\n- Trava de importação se houver cartas não suportadas\n- Preservação do texto para correção imediata""")

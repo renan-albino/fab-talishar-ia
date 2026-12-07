@@ -10,9 +10,13 @@ import time
 import pandas as pd
 import streamlit as st
 import frontend_manager
+from ai.logger import get_logs_dir
+from config.settings import SETTINGS
 from ui.helpers import (
     get_cached_services_status,
     get_cached_saved_decks,
+    get_cached_stats_data,
+    get_gpu_info,
     read_text_tail,
 )
 
@@ -56,7 +60,7 @@ def render_tab_play(saved_decks=None, deck_options=None, fe_running=None, be_run
                     else:
                         st.error("Falha ao iniciar o Frontend. Verifique os logs em logs/frontend.log.")
         else:
-            st.link_button("🌐 Abrir Talishar no Navegador", "http://localhost:3000", use_container_width=True)
+            st.link_button("🌐 Abrir Talishar no Navegador", SETTINGS.talishar_frontend_url, use_container_width=True)
     with col_fe3:
         if fe_running:
             if st.button("🛑 Parar Frontend", use_container_width=True):
@@ -74,7 +78,7 @@ def render_tab_play(saved_decks=None, deck_options=None, fe_running=None, be_run
 
     # ── Status de Assimilação Neural Pós-Partida ──
     from ai.training.assimilation import get_assimilation_status
-    from stats_manager import get_hero_training_recommendations, get_stats_data
+    from stats_manager import get_hero_training_recommendations
 
     assim_info = get_assimilation_status()
     is_assimilating = (assim_info.get("status") == "assimilating")
@@ -148,7 +152,7 @@ def render_tab_play(saved_decks=None, deck_options=None, fe_running=None, be_run
             )
 
     # ── Dica de Heróis Recomendados para Treino ──
-    stats_data = get_stats_data()
+    stats_data = get_cached_stats_data()
     recs = get_hero_training_recommendations(stats_data.get("deck_stats", {}), saved_decks)
     if recs.get("top_picks"):
         top_names = ", ".join([f"`{r['deck']}`" for r in recs["top_picks"][:3]])
@@ -156,6 +160,14 @@ def render_tab_play(saved_decks=None, deck_options=None, fe_running=None, be_run
             f"💡 **Dica de Treino Acelerado:** A IA evoluirá mais rápido se você jogar com ou contra: {top_names} "
             f"(veja a análise completa na aba **Analytics & ELO**)."
         )
+
+    player_name_input = st.text_input(
+        "👤 Nome do Jogador (Time):",
+        value=os.environ.get("FAB_PLAYER_NAME", SETTINGS.player_name),
+        key="play_player_name",
+    )
+    if player_name_input and player_name_input.strip() != os.environ.get("FAB_PLAYER_NAME", ""):
+        os.environ["FAB_PLAYER_NAME"] = player_name_input.strip()
 
     col_p1, col_p2 = st.columns(2)
     with col_p1:
@@ -208,11 +220,7 @@ def render_tab_play(saved_decks=None, deck_options=None, fe_running=None, be_run
             selected_concurrency = "threads" if "threads" in concurrency_choice else "sequential"
 
         with col_mcts3:
-            try:
-                import torch
-                has_cuda = torch.cuda.is_available()
-            except Exception:
-                has_cuda = False
+            has_cuda, _, _ = get_gpu_info()
             device_options = ["cuda:0 (GPU CUDA)", "cpu (CPU)"] if has_cuda else ["cpu (CPU)"]
             device_choice = st.selectbox(
                 "Dispositivo do Bot:",
@@ -238,7 +246,8 @@ def render_tab_play(saved_decks=None, deck_options=None, fe_running=None, be_run
 
     if btn_create_duel:
         with st.spinner("Criando sala no Talishar e inicializando o Bot AI..."):
-            fmt_code = "cc" if match_format == "CC" else ("blitz" if match_format == "Blitz" else "commoner")
+            fmt_map = {"CC": "cc", "Blitz": "blitz", "Commoner": "commoner", "Silver Age": "sage"}
+            fmt_code = fmt_map.get(match_format, "cc")
             res = frontend_manager.create_human_vs_bot_match(
                 user_deck_slug,
                 bot_deck_slug,
@@ -288,7 +297,7 @@ def render_tab_play(saved_decks=None, deck_options=None, fe_running=None, be_run
     st.caption("Acompanhe os logs da sala em tempo real, revise decisões do bot e copie sumários para análise e poda de jogadas (pruning).")
 
     # Descobrir salas de partidas Humano vs Bot
-    logs_dir = os.path.abspath("logs")
+    logs_dir = os.path.abspath(get_logs_dir())
     human_log_files = []
     if os.path.exists(logs_dir):
         for f in os.listdir(logs_dir):
@@ -360,6 +369,38 @@ def render_tab_play(saved_decks=None, deck_options=None, fe_running=None, be_run
                 st.caption("💡 **Dica de Pruning:** Envie este log no chat dizendo: *'Analise esta partida da sala para me ajudar com o pruning das jogadas do herói.'*")
             else:
                 st.info("O sumário de pruning será gerado assim que o primeiro turno for concluído.")
+
+        coaching_file = os.path.join(logs_dir, f"{sel_room_id}_coaching.json")
+        if os.path.exists(coaching_file):
+            try:
+                import json as _json
+                with open(coaching_file, "r", encoding="utf-8") as cf:
+                    coaching_data = _json.load(cf)
+                tab_human, tab_bot = st.tabs([
+                    "🎯 Suas Jogadas (Blunders & Recomendações)",
+                    "🤖 Auditoria de Blunders do Bot",
+                ])
+
+                def _render_coaching_table(entries):
+                    if not entries:
+                        st.success("Nenhum blunder ou imprecisão crítica detectada nesta partida.")
+                        return
+                    rows = [{
+                        "Turno": e.get("turn", "-"),
+                        "Fase": e.get("phase", "-"),
+                        "Jogada": e.get("played_action", "-"),
+                        "Alternativa": e.get("best_alternative", "-"),
+                        "ΔQ/EV": f"-{float(e.get('ev_loss', 0.0)):.3f}",
+                        "Nota": e.get("coaching_note", ""),
+                    } for e in entries if isinstance(e, dict)]
+                    st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+
+                with tab_human:
+                    _render_coaching_table(coaching_data.get("human_report") or [])
+                with tab_bot:
+                    _render_coaching_table(coaching_data.get("bot_report") or [])
+            except Exception as ce:
+                st.warning(f"Não foi possível carregar o relatório de coaching: {ce}")
     else:
         st.info("Nenhuma partida contra bot registrada ainda. Crie um duelo acima para visualizar os logs da sala!")
 

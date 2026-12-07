@@ -5,6 +5,7 @@ Executa partidas automatizadas entre múltiplos decks, registrando ELO e matriz 
 """
 
 import os
+import sys
 import json
 import time
 import uuid
@@ -66,7 +67,12 @@ class TournamentManager:
                     with open(fpath, "r", encoding="utf-8") as f:
                         data = json.load(f)
                         hero = data.get("hero", data.get("name", fname.replace(".json", "")))
-                        deck_format = data.get("format", "cc" if len(data.get("cards", [])) > 50 else "blitz")
+                        total_cards = sum(
+                            int(c.get("total", c.get("count", 1)))
+                            for c in data.get("cards", [])
+                            if isinstance(c, dict)
+                        )
+                        deck_format = data.get("format") or ("cc" if total_cards > 50 else "blitz")
                         decks.append({
                             "id": fname.replace(".json", ""),
                             "name": data.get("name", fname),
@@ -250,10 +256,15 @@ class TournamentManager:
 
         try:
             from ai.training.headless_env import HeadlessSelfPlayLoop
-            from ai.model import FaBPolicyValueNetwork
+            from ai.model import FaBPolicyValueNetwork, create_model
+            from config.settings import SETTINGS
 
             if self._headless_model is None:
-                self._headless_model = FaBPolicyValueNetwork()
+                ckpt = str(SETTINGS.teacher_checkpoint) if os.path.exists(str(SETTINGS.teacher_checkpoint)) else None
+                if ckpt:
+                    self._headless_model, _ = create_model(checkpoint_path=ckpt, device="cpu")
+                else:
+                    self._headless_model = FaBPolicyValueNetwork()
                 self._headless_model.eval()
 
             env = HeadlessSelfPlayLoop(self._headless_model, mcts_sims=self.mcts_sims, device="cpu")
@@ -266,9 +277,22 @@ class TournamentManager:
             else:
                 match["winner"] = "Empate"
 
-            match["p1_health"] = 20 if winner_id == 1 else (0 if winner_id == 2 else 10)
-            match["p2_health"] = 20 if winner_id == 2 else (0 if winner_id == 1 else 10)
-            match["turns"] = max(1, len(trajectory) // 2)
+            p1_info = next((p for p in self.participants if p["id"] == deck1_id), {})
+            p2_info = next((p for p in self.participants if p["id"] == deck2_id), {})
+            p1_base = 40 if str(p1_info.get("format", "cc")).lower() == "cc" else 20
+            p2_base = 40 if str(p2_info.get("format", "cc")).lower() == "cc" else 20
+            match["p1_health"] = p1_base if winner_id == 1 else (0 if winner_id == 2 else p1_base // 2)
+            match["p2_health"] = p2_base if winner_id == 2 else (0 if winner_id == 1 else p2_base // 2)
+            turns = 0
+            prev_main_player = None
+            for step in trajectory:
+                dec = getattr(step, "decision", None)
+                if dec is not None and getattr(dec, "phase", None) == "M":
+                    pid = step[2] if len(step) >= 3 else None
+                    if pid != prev_main_player:
+                        turns += 1
+                        prev_main_player = pid
+            match["turns"] = max(1, turns if turns > 0 else len(trajectory) // 2)
             match["status"] = "Concluída"
 
             if self.persist:
@@ -311,12 +335,12 @@ class TournamentManager:
         self.log(f"Iniciando Partida #{match_id}: {match['deck1_name']} vs {match['deck2_name']} (Sala: {room_name})")
 
         # 1. Iniciar Host
-        cmd1 = ["python3", "bot_client.py", "--room", room_name, "--role", "host", "--name", f"Bot_{deck1_id}", "--deck", deck1_path]
+        cmd1 = [sys.executable, "bot_client.py", "--room", room_name, "--role", "host", "--name", f"Bot_{deck1_id}", "--deck", deck1_path]
         p1 = subprocess.Popen(cmd1, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         time.sleep(1.0)
 
         # 2. Iniciar Joiner
-        cmd2 = ["python3", "bot_client.py", "--room", room_name, "--role", "join", "--name", f"Bot_{deck2_id}", "--deck", deck2_path]
+        cmd2 = [sys.executable, "bot_client.py", "--room", room_name, "--role", "join", "--name", f"Bot_{deck2_id}", "--deck", deck2_path]
         p2 = subprocess.Popen(cmd2, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
         # 3. Monitorar conclusão (Timeout de 120s por partida)
@@ -328,29 +352,30 @@ class TournamentManager:
             time.sleep(1.0)
 
         # Terminar se ainda estiverem rodando após o timeout
-        if p1.poll() is None: p1.terminate()
-        if p2.poll() is None: p2.terminate()
+        from ai.training.process_supervisor import terminate_process_cleanly
+        if p1.poll() is None:
+            terminate_process_cleanly(p1)
+        if p2.poll() is None:
+            terminate_process_cleanly(p2)
 
-        # 4. Ler estatísticas da partida gravada em training_stats.json
-        if os.path.exists(STATS_FILE):
-            try:
-                with open(STATS_FILE, "r", encoding="utf-8") as f:
-                    stats = json.load(f)
-                    recent = stats.get("recent_matches", [])
-                    for r in recent:
-                        if r.get("room") == room_name:
-                            winner = r.get("winner")
-                            if str(winner) == "0" or "Empate" in str(winner) or "Draw" in str(winner):
-                                match["winner"] = "Empate"
-                            else:
-                                match["winner"] = match["deck1_name"] if "Host" in str(winner) or "1" in str(winner) else match["deck2_name"]
-                            match["p1_health"] = r.get("p1_health")
-                            match["p2_health"] = r.get("p2_health")
-                            match["turns"] = r.get("turns")
-                            match["status"] = "Concluída"
-                            break
-            except Exception as e:
-                self.log(f"Erro ao ler estatísticas da partida: {e}")
+        # 4. Ler estatísticas da partida gravada no SQLite via stats_manager
+        try:
+            stats = stats_manager.get_stats_data() or {}
+            recent = stats.get("recent_matches", [])
+            for r in recent:
+                if r.get("room") == room_name:
+                    winner = r.get("winner")
+                    if str(winner) == "0" or "Empate" in str(winner) or "Draw" in str(winner):
+                        match["winner"] = "Empate"
+                    else:
+                        match["winner"] = match["deck1_name"] if "Host" in str(winner) or "1" in str(winner) else match["deck2_name"]
+                    match["p1_health"] = r.get("p1_health")
+                    match["p2_health"] = r.get("p2_health")
+                    match["turns"] = r.get("turns")
+                    match["status"] = "Concluída"
+                    break
+        except Exception as e:
+            self.log(f"Erro ao ler estatísticas da partida: {e}")
 
         if not match.get("winner"):
             match["winner"] = "Empate"
@@ -500,10 +525,15 @@ class TournamentManager:
             if m["status"] == "Concluída" and m["winner"]:
                 d1 = m["deck1_name"]
                 d2 = m["deck2_name"]
-                if m["winner"] == d1:
+                if d1 not in matrix or d2 not in matrix:
+                    continue
+                if m["winner"] == "Empate":
+                    matrix[d1][d2] = "E"
+                    matrix[d2][d1] = "E"
+                elif m["winner"] == d1:
                     matrix[d1][d2] = "V"
                     matrix[d2][d1] = "D"
-                else:
+                elif m["winner"] == d2:
                     matrix[d2][d1] = "V"
                     matrix[d1][d2] = "D"
         return matrix

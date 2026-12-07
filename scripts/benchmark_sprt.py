@@ -56,7 +56,7 @@ def run_paired_sprt_benchmark(
     challenger_model,
     baseline_model,
     decks_pool: Optional[List[str]] = None,
-    max_pairs: int = 16,
+    max_pairs: int = 24,
     mcts_sims: int = 8,
     device: str = "cpu",
     p0: float = 0.50,
@@ -83,12 +83,19 @@ def run_paired_sprt_benchmark(
         baseline_model, opp_model=challenger_model, mcts_sims=mcts_sims, device=device
     )
 
+    def _play(loop, d1, d2, opp, seed):
+        try:
+            return loop.play_game(d1, d2, opp_model=opp, seed=seed)
+        except TypeError:
+            return loop.play_game(d1, d2, opp_model=opp)
+
     wins = 0
     losses = 0
     draws = 0
     sprt = compute_sprt(0, 0, 0, p0=p0, p1=p1, alpha=alpha, beta=beta)
     sprt["pairs_played"] = 0
     sprt["games_played"] = 0
+    sprt["promoted"] = False
 
     for i in range(max_pairs):
         d1 = pool[i % len(pool)]
@@ -97,7 +104,7 @@ def run_paired_sprt_benchmark(
 
         # Jogo 1: challenger (P1, d1) vs baseline (P2, d2)
         random.seed(pair_seed)
-        _, w1 = loop_challenger_p1.play_game(d1, d2, opp_model=baseline_model)
+        _, w1 = _play(loop_challenger_p1, d1, d2, baseline_model, pair_seed)
         if w1 == 1:
             wins += 1
         elif w1 == 2:
@@ -107,7 +114,7 @@ def run_paired_sprt_benchmark(
 
         # Jogo 2 (espelhado): baseline (P1, d1) vs challenger (P2, d2)
         random.seed(pair_seed)
-        _, w2 = loop_baseline_p1.play_game(d1, d2, opp_model=challenger_model)
+        _, w2 = _play(loop_baseline_p1, d1, d2, challenger_model, pair_seed)
         if w2 == 2:
             wins += 1
         elif w2 == 1:
@@ -121,4 +128,8 @@ def run_paired_sprt_benchmark(
         if sprt["status"] in ("accept", "reject"):
             break
 
+    sprt["promoted"] = bool(
+        sprt.get("status") == "accept"
+        or (sprt.get("games_played", 0) >= 40 and sprt.get("winrate", 0.0) >= 0.55)
+    )
     return sprt

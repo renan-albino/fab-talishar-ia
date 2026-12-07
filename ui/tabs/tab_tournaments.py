@@ -106,10 +106,13 @@ def render_tab_tournaments(deck_options=None):
                         d1 = m["deck1_name"]
                         d2 = m["deck2_name"]
                         if d1 in matrix and d2 in matrix:
-                            if m["winner"] == d1:
+                            if m["winner"] == "Empate":
+                                matrix[d1][d2] = "🟡 Emp"
+                                matrix[d2][d1] = "🟡 Emp"
+                            elif m["winner"] == d1:
                                 matrix[d1][d2] = "🟢 Vit"
                                 matrix[d2][d1] = "🔴 Der"
-                            else:
+                            elif m["winner"] == d2:
                                 matrix[d2][d1] = "🟢 Vit"
                                 matrix[d1][d2] = "🔴 Der"
                 st.dataframe(pd.DataFrame(matrix), use_container_width=True)

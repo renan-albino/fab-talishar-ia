@@ -334,6 +334,7 @@ class MCTSEngine:
                 self.model.eval()
 
             with torch.inference_mode():
+                values_flat = None
                 # Se o modelo implementar predict_states_from_nodes ou aceitar lista de estados
                 if hasattr(self.model, "predict_simulated_states"):
                     # Mapeia slots ordenados para os estados correspondentes
@@ -341,28 +342,44 @@ class MCTSEngine:
                     for aid, (st, s_idx) in cache.items():
                         slot_states[s_idx] = st
                     values_flat = self.model.predict_simulated_states(slot_states)
-                elif not isinstance(self.model, torch.nn.Module) and hasattr(self.model, "predict_states"):
-                    _, values = self.model.predict_states(batch, self.device)
-                    values_flat = np.asarray(values).flatten().tolist()
-                else:
-                    if hasattr(self.model, "to") and isinstance(self.model, torch.nn.Module):
-                        x = torch.from_numpy(batch).float().to(self.device)
-                    else:
-                        x = torch.from_numpy(batch).float()
-                    out = self.model(x)
-                    if isinstance(out, (tuple, list)) and len(out) == 3:
-                        _, values, _ = out
-                    elif isinstance(out, (tuple, list)) and len(out) == 2:
-                        _, values = out
-                    else:
-                        values = out
+                elif hasattr(self.model, "predict_observation_values"):
+                    slot_states = [None] * len(unique_vecs)
+                    for _, (st, s_idx) in cache.items():
+                        slot_states[s_idx] = st
+                    valid_idxs = [i for i, st in enumerate(slot_states) if st is not None]
+                    if valid_idxs:
+                        valid_states = [slot_states[i] for i in valid_idxs]
+                        valid_vals = self.model.predict_observation_values(valid_states, device=self.device)
+                        if len(valid_idxs) == len(unique_vecs):
+                            values_flat = [float(v) for v in valid_vals]
+                        else:
+                            values_flat = [base_value] * len(unique_vecs)
+                            for i, v in zip(valid_idxs, valid_vals):
+                                values_flat[i] = float(v)
 
-                    if hasattr(values, "cpu"):
-                        values_flat = values.cpu().numpy().flatten().tolist()
-                    elif isinstance(values, np.ndarray):
-                        values_flat = values.flatten().tolist()
+                if values_flat is None:
+                    if not isinstance(self.model, torch.nn.Module) and hasattr(self.model, "predict_states"):
+                        _, values = self.model.predict_states(batch, self.device)
+                        values_flat = np.asarray(values).flatten().tolist()
                     else:
-                        values_flat = list(values)
+                        if hasattr(self.model, "to") and isinstance(self.model, torch.nn.Module):
+                            x = torch.from_numpy(batch).float().to(self.device)
+                        else:
+                            x = torch.from_numpy(batch).float()
+                        out = self.model(x)
+                        if isinstance(out, (tuple, list)) and len(out) == 3:
+                            _, values, _ = out
+                        elif isinstance(out, (tuple, list)) and len(out) == 2:
+                            _, values = out
+                        else:
+                            values = out
+
+                        if hasattr(values, "cpu"):
+                            values_flat = values.cpu().numpy().flatten().tolist()
+                        elif isinstance(values, np.ndarray):
+                            values_flat = values.flatten().tolist()
+                        else:
+                            values_flat = list(values)
 
             return [values_flat[s_idx] for s_idx in slot_map]
 

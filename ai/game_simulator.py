@@ -346,13 +346,18 @@ class GameSimulator:
 
         played_card = None
         if act_type == "hand":
-            new_hand = []
-            for c in hand:
-                if played_card is None and cls.extract_card_meta(c)["name"] == act_name:
-                    played_card = c
-                else:
-                    new_hand.append(c)
-            hand = new_hand
+            target_idx = action.get("card_idx")
+            if isinstance(target_idx, int) and 0 <= target_idx < len(hand):
+                played_card = hand[target_idx]
+                hand = [c for i, c in enumerate(hand) if i != target_idx]
+            else:
+                new_hand = []
+                for c in hand:
+                    if played_card is None and cls.extract_card_meta(c)["name"] == act_name:
+                        played_card = c
+                    else:
+                        new_hand.append(c)
+                hand = new_hand
             updates["playerHand"] = tuple(hand)
             if played_card is None:
                 played_card = action.get("raw") or action
@@ -447,8 +452,10 @@ class GameSimulator:
                 "hasOnHit": has_on_hit,
                 "piercing": piercing_val,
                 "totalDefense": 0,
+                "handCardsBlocked": 0,
             })
             updates["activeChainLink"] = ImmutableGameState(active_chain)
+            updates["turnPhase"] = "B"
             return state.without("_simulated_projected_damage", "currentAttackBuff").replace(**updates)
 
         opp_hp = int(state.get("opponentHealth", state.get("opponentHP", state.get("theirHealth", state.get("theirHP", 40)))))
@@ -605,6 +612,12 @@ class GameSimulator:
 
         hand = list(state.get("playerHand", []))
         discard = list(state.get("playerDiscard", []))
+        arsenal = list(state.get("playerArsenal") or state.get("playerArse") or [])
+        equipment = [dict(e) if isinstance(e, Mapping) else e for e in state.get("playerEquipment", [])]
+        arsenal_changed = False
+        equip_changed = False
+        hand_blocks_added = 0
+        db = _get_cards_db()
 
         has_piercing = bool(active_chain.get("piercing") or active_chain.get("hasPiercing") or state.get("piercing"))
         used_equipment_block = False
@@ -644,11 +657,80 @@ class GameSimulator:
                     break
             if found_idx >= 0:
                 discard.append(hand.pop(found_idx))
+                hand_blocks_added += 1
+                continue
+
+            # Ambush / bloqueio vindo do Arsenal
+            ars_idx = -1
+            for a_idx, a_card in enumerate(arsenal):
+                a_meta = cls.extract_card_meta(a_card)
+                a_name = str(a_meta.get("name", "")).lower()
+                a_num = str(a_card.get("cardNumber", "")).lower() if isinstance(a_card, Mapping) else ""
+                a_raw_name = str(a_card.get("name", "")).lower() if isinstance(a_card, Mapping) else ""
+                if (
+                    (c_name and (a_name == c_name or a_num == c_name or a_raw_name == c_name))
+                    or (raw_c_num and a_num == raw_c_num)
+                    or (raw_c_name and (a_name == raw_c_name or a_raw_name == raw_c_name))
+                ):
+                    ars_idx = a_idx
+                    break
+            if ars_idx >= 0:
+                discard.append(arsenal.pop(ars_idx))
+                arsenal_changed = True
+                continue
+
+            # Durabilidade de Equipamentos (Blade Break / Temper / Battleworn)
+            for eq in equipment:
+                if not isinstance(eq, dict):
+                    continue
+                eq_meta = cls.extract_card_meta(eq)
+                eq_name = str(eq_meta.get("name", "")).lower()
+                eq_num = str(eq.get("cardNumber", "")).lower()
+                eq_raw_name = str(eq.get("name", "")).lower()
+                if (
+                    (c_name and (eq_name == c_name or eq_num == c_name or eq_raw_name == c_name))
+                    or (raw_c_num and eq_num == raw_c_num)
+                    or (raw_c_name and (eq_name == raw_c_name or eq_raw_name == raw_c_name))
+                ):
+                    used_equipment_block = True
+                    db_entry = db.get(eq_name) or db.get(eq_num) or {}
+                    eq_text = " ".join(
+                        str(v) for v in (
+                            eq.get("keywords", ""), eq.get("text", ""), eq.get("abilities", ""),
+                            db_entry.get("text", ""), db_entry.get("keywords", ""),
+                        ) if v
+                    ).lower()
+                    if eq.get("blade_break") or "blade break" in eq_text or "blade_break" in eq_text:
+                        eq["isBroken"] = True
+                        equip_changed = True
+                    elif eq.get("temper") or "temper" in eq_text:
+                        cur_def = int(eq.get("defense", eq.get("block", eq_meta.get("defense", 0))) or 0)
+                        new_def = max(0, cur_def - 1)
+                        eq["defense"] = new_def
+                        if "block" in eq:
+                            eq["block"] = new_def
+                        if new_def <= 0:
+                            eq["isBroken"] = True
+                        equip_changed = True
+                    elif eq.get("battleworn") or "battleworn" in eq_text:
+                        cur_def = int(eq.get("defense", eq.get("block", eq_meta.get("defense", 0))) or 0)
+                        new_def = max(0, cur_def - 1)
+                        eq["defense"] = new_def
+                        if "block" in eq:
+                            eq["block"] = new_def
+                        equip_changed = True
+                    break
 
         updates["playerHand"] = tuple(hand)
         updates["playerDiscard"] = tuple(discard)
+        if arsenal_changed:
+            updates["playerArsenal"] = tuple(arsenal)
+            updates["playerArse"] = tuple(arsenal)
+        if equip_changed:
+            updates["playerEquipment"] = tuple(ImmutableGameState(e) if isinstance(e, dict) else e for e in equipment)
 
         prev_def = int(active_chain.get("totalDefense", 0))
+        prev_hand_blocks = int(active_chain.get("handCardsBlocked", 0) or 0)
         
         projected_damage = int(state.get("_simulated_projected_damage", 0))
         base_hp = my_hp + projected_damage
@@ -657,6 +739,7 @@ class GameSimulator:
         active_chain["totalDefense"] = total_def
         active_chain["defense"] = total_def
         active_chain["block"] = total_def
+        active_chain["handCardsBlocked"] = prev_hand_blocks + hand_blocks_added
         updates["activeChainLink"] = ImmutableGameState(active_chain)
 
         eff_incoming = incoming_power + (1 if (has_piercing and used_equipment_block) else 0)
@@ -780,14 +863,21 @@ class GameSimulator:
                 or state.get("dominate")
             )
             already_blocked_from_hand = bool(
-                isinstance(active_chain, Mapping) and int(active_chain.get("totalDefense", 0) or 0) > 0
+                isinstance(active_chain, Mapping) and int(active_chain.get("handCardsBlocked", 0) or 0) > 0
             )
             if not (is_dominate and already_blocked_from_hand):
+                db = _get_cards_db()
                 for idx, c in enumerate(hand):
                     meta = cls.extract_card_meta(c)
+                    c_name = meta.get("name") or f"block_{idx}"
+                    c_type = str(c.get("type", c.get("cardType", "")) if isinstance(c, Mapping) else "").upper()
+                    if not c_type:
+                        c_type = str((db.get(c_name) or {}).get("type", "")).upper()
+                    # CR 7.3.2: Defense Reactions não podem ser declaradas como bloqueio na Phase B
+                    if c_type in ("DR", "DEFENSE REACTION"):
+                        continue
                     def_val = int(c.get("defense", c.get("block", meta.get("defense", 0))) or 0) if isinstance(c, Mapping) else int(meta.get("defense", 0) or 0)
                     if def_val > 0:
-                        c_name = meta.get("name") or f"block_{idx}"
                         actions.append({
                             "type": "block",
                             "name": c_name,

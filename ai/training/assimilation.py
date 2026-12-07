@@ -110,7 +110,7 @@ def _run_assimilation_job(room_id: str, bot_player_id: int, winner_id: int):
         import torch.nn.functional as F
         from config.settings import SETTINGS
         from ai.experience_collector import get_global_buffer
-        from ai.model import create_model, get_device
+        from ai.model import create_model, get_device, atomic_torch_save
 
         dev = get_device()
         buffer = get_global_buffer(SETTINGS.buffer_capacity)
@@ -134,7 +134,8 @@ def _run_assimilation_job(room_id: str, bot_player_id: int, winner_id: int):
             return
 
         logger.info(f"[Assimilation] Iniciando assimilação pós-partida (Sala #{room_id}, Dispositivo: {dev})...")
-        model, _ = create_model(device=dev)
+        teacher_ckpt = _resolve_teacher_checkpoint(SETTINGS)
+        model, _ = create_model(checkpoint_path=teacher_ckpt, device=dev)
         model.train()
 
         steps = getattr(SETTINGS, "human_post_match_training_steps", 10)
@@ -153,10 +154,70 @@ def _run_assimilation_job(room_id: str, bot_player_id: int, winner_id: int):
             )
 
             optimizer.zero_grad()
-            policy_logits, value_preds, aux_preds = model(states_b, return_aux=True)
+            has_ptr = aux_targets.get("has_pointer_data") if isinstance(aux_targets, dict) else None
+            use_pointer = (
+                has_ptr is not None
+                and bool(has_ptr.any())
+                and hasattr(model, "forward_pointer")
+                and isinstance(aux_targets, dict)
+                and "token_card_ids" in aux_targets
+            )
+            if use_pointer:
+                ptr_mask = has_ptr.bool().to(states_b.device)
+                leg_mask = ~ptr_mask
+                act_counts_p = aux_targets["act_counts"][ptr_mask]
+                logits_k, ptr_value, ptr_aux = model.forward_pointer(
+                    token_card_ids=aux_targets["token_card_ids"][ptr_mask],
+                    token_zones=aux_targets["token_zones"][ptr_mask],
+                    token_owners=aux_targets["token_owners"][ptr_mask],
+                    token_scalars=aux_targets["token_scalars"][ptr_mask],
+                    global_vec=states_b[ptr_mask, :64],
+                    act_kinds=aux_targets["act_kinds"][ptr_mask],
+                    act_token_idxs=aux_targets["act_token_idxs"][ptr_mask],
+                    act_features=aux_targets["act_features"][ptr_mask],
+                    act_counts=act_counts_p,
+                    return_aux=True,
+                )
+                k_dim = logits_k.size(-1)
+                ptr_log_probs = F.log_softmax(logits_k.float(), dim=-1)
+                arange_k = torch.arange(k_dim, device=logits_k.device).unsqueeze(0)
+                valid_k_mask = arange_k < act_counts_p.to(device=logits_k.device, dtype=torch.long).view(-1, 1)
+                target_p = policies_b[ptr_mask, :k_dim].float() * valid_k_mask.float()
+                t_sum = target_p.sum(dim=-1, keepdim=True)
+                has_target_p = (t_sum.squeeze(-1) > 1e-6).float()
+                target_p = torch.where(t_sum > 1e-6, target_p / t_sum.clamp(min=1e-6), target_p)
+                ptr_loss_policy = -(target_p * ptr_log_probs).sum(dim=-1) * has_target_p
 
-            log_probs = F.log_softmax(policy_logits, dim=-1)
-            sample_loss_policy = -(policies_b * log_probs).sum(dim=-1)
+                if bool(leg_mask.any()):
+                    leg_logits, leg_value, leg_aux = model(states_b[leg_mask], return_aux=True)
+                    leg_log_probs = F.log_softmax(leg_logits.float(), dim=-1)
+                    leg_loss_policy = -(policies_b[leg_mask].float() * leg_log_probs).sum(dim=-1)
+                    bsz = states_b.size(0)
+                    out_dev = logits_k.device
+                    ptr_mask_out, leg_mask_out = ptr_mask.to(out_dev), leg_mask.to(out_dev)
+                    sample_loss_policy = torch.zeros(bsz, device=out_dev, dtype=torch.float32)
+                    sample_loss_policy[ptr_mask_out] = ptr_loss_policy
+                    sample_loss_policy[leg_mask_out] = leg_loss_policy
+                    value_preds = torch.zeros((bsz, 1), device=out_dev, dtype=torch.float32)
+                    value_preds[ptr_mask_out] = ptr_value.view(-1, 1).float()
+                    value_preds[leg_mask_out] = leg_value.view(-1, 1).float()
+                    aux_preds = {
+                        "delta_hp": torch.zeros((bsz, 1), device=out_dev, dtype=torch.float32),
+                        "turn_dmg": torch.zeros((bsz, 1), device=out_dev, dtype=torch.float32),
+                    }
+                    aux_preds["delta_hp"][ptr_mask_out] = ptr_aux["delta_hp"].view(-1, 1).float()
+                    aux_preds["delta_hp"][leg_mask_out] = leg_aux["delta_hp"].view(-1, 1).float()
+                    aux_preds["turn_dmg"][ptr_mask_out] = ptr_aux["turn_dmg"].view(-1, 1).float()
+                    aux_preds["turn_dmg"][leg_mask_out] = leg_aux["turn_dmg"].view(-1, 1).float()
+                else:
+                    sample_loss_policy = ptr_loss_policy
+                    value_preds = ptr_value.float()
+                    aux_preds = {k: v.float() for k, v in ptr_aux.items()}
+            else:
+                policy_logits, value_preds, aux_preds = model(states_b, return_aux=True)
+                log_probs = F.log_softmax(policy_logits, dim=-1)
+                sample_loss_policy = -(policies_b * log_probs).sum(dim=-1)
+
             sample_loss_value = (value_preds.squeeze(-1) - values_b.squeeze(-1)) ** 2
 
             loss_policy = (is_weights_b * sample_loss_policy).mean()
@@ -173,16 +234,15 @@ def _run_assimilation_job(room_id: str, bot_player_id: int, winner_id: int):
 
             last_loss = float(total_loss.item())
 
-        # Salva o checkpoint atualizado
+        # Salva o checkpoint atualizado atomicamente
         ckpt_path = os.path.join(DATA_DIR, "model_latest.pt")
         os.makedirs(os.path.dirname(ckpt_path) or ".", exist_ok=True)
         with file_lock(ckpt_path, timeout=5.0):
-            torch.save(model.state_dict(), ckpt_path)
+            atomic_torch_save(model.state_dict(), ckpt_path)
 
             # Save to both paths so bot and orchestrator both see updated weights
-            teacher_ckpt = _resolve_teacher_checkpoint(SETTINGS)
             os.makedirs(os.path.dirname(teacher_ckpt) or ".", exist_ok=True)
-            torch.save(model.state_dict(), teacher_ckpt)
+            atomic_torch_save(model.state_dict(), teacher_ckpt)
 
         logger.info(f"[Assimilation] ✓ Assimilação concluída! {steps} passos de treino. Loss final: {last_loss:.4f}")
 

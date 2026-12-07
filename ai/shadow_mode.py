@@ -61,6 +61,15 @@ def _is_draw_or_cantrip(card_name: str) -> bool:
     return False
 
 
+def _extract_resources(state: dict) -> int:
+    res = state.get("playerResources")
+    if isinstance(res, (list, tuple)) and res:
+        return int(res[0] or 0)
+    if isinstance(res, (int, float)):
+        return int(res)
+    return int(state.get("playerPitchCount", 0) or 0)
+
+
 def predict(pre_state: dict, card_id: str, mode: Optional[int] = None) -> Optional[dict]:
     """
     Constrói a ação a partir do estado e pede para o simulador prever os campos próprios.
@@ -76,7 +85,7 @@ def predict(pre_state: dict, card_id: str, mode: Optional[int] = None) -> Option
     # Mapeamento de fase para tipo de ação
     zone = "hand"
     card_id_str = str(card_id)
-    if turn_phase in ("P", "PDECK"):
+    if turn_phase == "P":
         act_type = "pitch"
     elif turn_phase in ("B", "DEFENSE"):
         act_type = "block"
@@ -120,8 +129,11 @@ def predict(pre_state: dict, card_id: str, mode: Optional[int] = None) -> Option
             if card_obj is None and 0 <= idx < len(equips):
                 card_obj = equips[idx]
             # Talishar GetPlayerCharacter: offsets 16, 32, 48... (CharacterPieces() == 16; offset 0 = herói)
-            if card_obj is None and idx >= 16 and idx % 16 == 0 and idx // 16 - 1 < len(equips):
-                card_obj = equips[idx // 16 - 1]
+            if card_obj is None and idx >= 16 and idx % 16 == 0:
+                has_hero_at_0 = bool(equips and str(equips[0].get("type", "")).upper() == "C")
+                slot_pos = (idx // 16) if has_hero_at_0 else (idx // 16 - 1)
+                if 0 <= slot_pos < len(equips):
+                    card_obj = equips[slot_pos]
             if card_obj is None:
                 return None
             actual_card_name = str(card_obj.get("cardNumber", card_obj.get("name", ""))).lower().strip()
@@ -163,7 +175,7 @@ def predict(pre_state: dict, card_id: str, mode: Optional[int] = None) -> Option
 
         return {
             "hand_count": len(ns_dict.get("playerHand", [])),
-            "resources": int(ns_dict.get("playerResources", [0, 0])[0]),
+            "resources": _extract_resources(ns_dict),
             "action_points": int(ns_dict.get("playerAP", ns_dict.get("actionPoints", 0))),
             "arsenal_count": len(ns_dict.get("playerArsenal", []) or ns_dict.get("playerArse", [])),
             "player_health": expected_hp,
@@ -201,6 +213,8 @@ def compare(expected: dict, pre_state: dict, post_state: dict) -> Tuple[Dict[str
     # Abertura de combate (M/A -> B/DEFENSE): prioridade passa ao defensor; mão e AP do atacante ficam em espera
     if pre_tp in ("M", "A") and post_tp in ("B", "DEFENSE"):
         confounded = True
+    if pre_tp in ("PDECK", "A", "D", "ARS") or post_tp in ("PDECK", "A", "D", "ARS"):
+        confounded = True
     if post_tp in (
         "CHOOSECARD", "MAYCHOOSECARD", "CHOOSEMULTIZONE", "MAYCHOOSEMULTIZONE",
         "CHOOSEHAND", "MAYCHOOSEHAND", "OPT", "BUTTONINPUT", "YESNO",
@@ -210,7 +224,7 @@ def compare(expected: dict, pre_state: dict, post_state: dict) -> Tuple[Dict[str
 
     actual = {
         "hand_count": len(post_state.get("playerHand", [])),
-        "resources": int(post_state.get("playerResources", [0, 0])[0]),
+        "resources": _extract_resources(post_state),
         "action_points": int(post_state.get("playerAP", post_state.get("actionPoints", 0))),
         "arsenal_count": len(post_state.get("playerArsenal", []) or post_state.get("playerArse", [])),
         "player_health": int(post_state.get("playerHealth", 40)),

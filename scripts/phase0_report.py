@@ -21,15 +21,18 @@ def generate_report():
                 out.append(f"- **{r['deck_name']}**: {wr:.1f}% ({r['human_wins']}/{r['human_matches']})\n")
                 
         # Simulador Fidelidade
-        cursor.execute("SELECT count(*) as c, sum(confounded) as conf FROM shadow_steps")
+        cursor.execute(
+            "SELECT count(*) as c, sum(case when diffs_json = '{}' then 1 else 0 end) as exact_cnt, "
+            "sum(confounded) as conf FROM shadow_steps"
+        )
         row = cursor.fetchone()
         
         out.append("\n## 2. Simulador vs Talishar (Shadow Mode)\n")
         if row and row["c"] > 0:
             total = row["c"]
-            conf = row["conf"]
-            fidelidade = ((total - conf) / total) * 100
-            out.append(f"- **Fidelidade Estimada**: {fidelidade:.1f}% ({total - conf}/{total} steps intactos)")
+            exact_cnt = row["exact_cnt"] or 0
+            fidelidade = (exact_cnt / total) * 100
+            out.append(f"- **Fidelidade Exata**: {fidelidade:.1f}% ({exact_cnt}/{total} steps sem divergência)")
         else:
             out.append("Nenhum dado de shadow mode registrado.")
             

@@ -5,10 +5,16 @@ from .slugifier import load_fab_cards_db, BASE_DIR
 from .parser import enrich_deck_metadata, extract_hero_from_deck
 
 CC_LIVING_LEGENDS_SET = {
-    "chane_bound_by_shadow", "chane", "prism_sculptor_of_arc_light", "starvo",
-    "bravo_star_of_the_show", "briar_warden_of_thorns", "briar", "lexi_livewire",
-    "lexi", "oldhim_grandfather_of_eternity", "oldhim", "iyslander_stormbind",
-    "iyslander", "dromai_ash_artist", "dromai",
+    "chane_bound_by_shadow", "chane", "bravo_star_of_the_show", "starvo",
+    "aurora_shooting_star", "azalea_ace_in_the_hole", "briar_warden_of_thorns", "briar",
+    "dash_inventor_extraordinaire", "dromai_ash_artist", "dromai",
+    "enigma_ledger_of_ancestry", "florian_rotwood_harbinger", "iyslander_stormbind", "iyslander",
+    "kano_dracai_of_aether", "lexi_livewire", "lexi", "nuu_alluring_desire",
+    "oldhim_grandfather_of_eternity", "oldhim", "prism_sculptor_of_arc_light",
+    "viserai_rune_blood", "zen_tamer_of_purpose", "kayo_armed_and_dangerous",
+    "verdance_thorn_of_the_rose", "prism_awakener_of_sol", "victor_goldmane_high_and_mighty",
+    "dash_io", "kassai_of_the_golden_sand", "oscilio_constella_intelligence",
+    "arakni_marionette", "fai_rising_rebellion", "cindra_dracai_of_retribution",
 }
 
 def get_decks_dir(base_dir: str = None) -> str:
@@ -108,6 +114,10 @@ def list_cc_legal_decks(base_dir: str = None) -> list:
         return []
     db = load_fab_cards_db()
 
+    def _hero_slug(deck_entry: dict) -> str:
+        raw = (deck_entry.get("data") or {}).get("hero") or deck_entry.get("hero") or ""
+        return re.sub(r"[^a-z0-9]+", "_", str(raw).lower()).strip("_")
+
     def _is_young(hero_slug: str) -> bool:
         h_low = str(hero_slug or "").lower().strip()
         if "young" in h_low:
@@ -118,13 +128,13 @@ def list_cc_legal_decks(base_dir: str = None) -> list:
     cc_decks = [
         d for d in all_decks
         if (str(d.get("format", "")).lower() in ("cc", "compcc", "classic_constructed") or int(d.get("total_cards", 0)) >= 60)
-        and not _is_young(d.get("hero", ""))
-        and str(d.get("hero", "")).lower().strip() not in CC_LIVING_LEGENDS_SET
+        and not _is_young(_hero_slug(d))
+        and _hero_slug(d) not in CC_LIVING_LEGENDS_SET
     ]
     if cc_decks:
         return cc_decks
 
-    non_young = [d for d in all_decks if not _is_young(d.get("hero", ""))]
+    non_young = [d for d in all_decks if not _is_young(_hero_slug(d))]
     return non_young if non_young else all_decks
 
 def delete_saved_deck(slug: str, base_dir: str = None) -> bool:

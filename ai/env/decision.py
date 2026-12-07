@@ -143,8 +143,8 @@ def _card_scalar_tuple(card_or_name: Any) -> Tuple[float, float, float, float]:
     from ai.game_simulator import GameSimulator
     if isinstance(card_or_name, Mapping):
         meta = GameSimulator.extract_card_meta(card_or_name)
-        pwr = float(card_or_name.get("power", card_or_name.get("attackPower", meta.get("power", 0))) or 0)
-        dfn = float(card_or_name.get("defense", card_or_name.get("block", meta.get("defense", 0))) or 0)
+        pwr = float(next((v for v in (card_or_name.get("power"), card_or_name.get("attackPower"), card_or_name.get("powerValue"), meta.get("power")) if v is not None and v != ""), 0) or 0)
+        dfn = float(next((v for v in (card_or_name.get("defense"), card_or_name.get("block"), card_or_name.get("blockValue"), meta.get("defense")) if v is not None and v != ""), 0) or 0)
         cst = float(card_or_name.get("cost", meta.get("cost", 0)) or 0)
         ptc = float(card_or_name.get("pitch", meta.get("pitch", 0)) or 0)
         ga = 1.0 if bool(card_or_name.get("has_go_again", meta.get("has_go_again", False))) else 0.0
@@ -205,9 +205,31 @@ def build_observation(state: Mapping[str, Any], player_id: int = 1) -> Observati
         if local_idx >= 0 and owner == OWNER_SELF:
             slot_lookup[(zone, local_idx)] = t_idx
 
+    # Particiona playerEquipment / opponentEquipment do Talishar PHP (pode misturar Herói type="C", Armas type="W"/Off-Hand e Armaduras)
+    equip = state.get("playerEquipment") or ()
+    eq_hero = None
+    eq_weapons: List[Any] = []
+    eq_armor: List[Any] = []
+    if isinstance(equip, (list, tuple)):
+        for eq in equip:
+            if isinstance(eq, Mapping) and str(eq.get("type", "")).upper() == "C":
+                if eq_hero is None:
+                    eq_hero = eq
+            elif isinstance(eq, Mapping) and (
+                str(eq.get("type", "")).upper() in ("W", "WEAPON")
+                or "weapon" in str(eq.get("slot", eq.get("type", ""))).lower()
+                or str(eq.get("sType", "")).lower() == "off-hand"
+            ):
+                eq_weapons.append(eq)
+            else:
+                eq_armor.append(eq)
+
+    o_equip = list(state.get("opponentEquipment") or state.get("theirEquipment") or ())
+    o_eq_hero = o_equip[0] if (o_equip and isinstance(o_equip[0], Mapping) and str(o_equip[0].get("type", "")).upper() == "C") else None
+
     # 0 & 1: Heróis (Próprio e Oponente) — Resolve Bug B3!
-    p_hero = state.get("playerHero") or state.get("character") or "generic_hero"
-    o_hero = state.get("opponentHero") or state.get("theirCharacter") or "generic_hero"
+    p_hero = state.get("playerHero") or state.get("character") or eq_hero or "generic_hero"
+    o_hero = state.get("opponentHero") or state.get("theirCharacter") or o_eq_hero or "generic_hero"
     _set_token(0, p_hero, ZONE_HERO, OWNER_SELF, 0)
     _set_token(1, o_hero, ZONE_HERO, OWNER_OPP, 0)
 
@@ -217,25 +239,15 @@ def build_observation(state: Mapping[str, Any], player_id: int = 1) -> Observati
         for i, c in enumerate(hand[:8]):
             _set_token(2 + i, c, ZONE_HAND, OWNER_SELF, i)
 
-    # 10..13: Equipamentos do Jogador (até 4 peças)
-    equip = state.get("playerEquipment") or ()
-    if isinstance(equip, (list, tuple)):
-        for i, eq in enumerate(equip[:4]):
-            _set_token(10 + i, eq, ZONE_EQUIP, OWNER_SELF, i)
+    # 10..13: Equipamentos/Armaduras do Jogador (até 4 peças reais, sem truncar por Herói/Armas)
+    for i, eq in enumerate(eq_armor[:4]):
+        _set_token(10 + i, eq, ZONE_EQUIP, OWNER_SELF, i)
 
     # 14..15: Armas do Jogador (até 2 armas)
     weapons = state.get("playerWeapons") or ()
-    if isinstance(weapons, (list, tuple)) and weapons:
-        for i, wep in enumerate(weapons[:2]):
-            _set_token(14 + i, wep, ZONE_WEAPON, OWNER_SELF, i)
-    elif isinstance(equip, (list, tuple)):
-        # No Talishar, armas frequentemente vêm dentro de playerEquipment com slot="weapon"
-        w_found = 0
-        for eq_i, eq in enumerate(equip):
-            if isinstance(eq, Mapping) and "weapon" in str(eq.get("slot", eq.get("type", ""))).lower():
-                if w_found < 2:
-                    _set_token(14 + w_found, eq, ZONE_WEAPON, OWNER_SELF, w_found)
-                    w_found += 1
+    w_list = list(weapons) if (isinstance(weapons, (list, tuple)) and weapons) else eq_weapons
+    for i, wep in enumerate(w_list[:2]):
+        _set_token(14 + i, wep, ZONE_WEAPON, OWNER_SELF, i)
 
     # 16..17: Arsenal do Jogador (até 2 cartas)
     arsenal = state.get("playerArsenal") or state.get("playerArse") or ()
@@ -265,9 +277,11 @@ def build_observation(state: Mapping[str, Any], player_id: int = 1) -> Observati
         _set_token(21, p_grave[-1], ZONE_GRAVE_TOP, OWNER_SELF, 0)
 
     # 22..23: Equipamento/Arma e Cemitério do Oponente
-    o_equip = list(state.get("opponentEquipment") or state.get("theirEquipment") or ())
     o_grave = list(state.get("opponentDiscard") or state.get("theirDiscard") or ())
-    if o_equip:
+    o_non_hero = [e for e in o_equip if e is not o_eq_hero]
+    if o_non_hero:
+        _set_token(22, o_non_hero[0], ZONE_EQUIP, OWNER_OPP, 0)
+    elif o_equip:
         _set_token(22, o_equip[0], ZONE_EQUIP, OWNER_OPP, 0)
     if o_grave:
         _set_token(23, o_grave[-1], ZONE_GRAVE_TOP, OWNER_OPP, 0)
@@ -405,6 +419,10 @@ def candidate_dict_to_action(cand: Mapping[str, Any], obs: Observation, default_
         kind = ACT_PLAY_ATTACK
         token_idx = 19
         is_eq_ars = False
+    elif default_kind == ACT_MODAL_CHOICE:
+        kind = ACT_MODAL_CHOICE
+        token_idx = -1
+        is_eq_ars = False
     else:
         kind = default_kind
         slot_i = int(cand.get("slot_idx", cand.get("idx", cand.get("card_index", 0))) or 0)
@@ -459,6 +477,12 @@ def build_decision(
         default_kind = ACT_REACTION
     elif ph == "ARS":
         default_kind = ACT_ARSENAL
+    elif ph in (
+        "CHOOSEARCANE", "OPT", "BUTTONINPUT", "CHOOSECARD", "MAYCHOOSECARD",
+        "CHOOSEMULTIZONE", "MAYCHOOSEMULTIZONE", "YESNO", "DOCRANK",
+        "CHOOSEHAND", "MAYCHOOSEHAND", "CHOOSETOP", "CHOOSEBOTTOM", "HANDTOPBOTTOM",
+    ):
+        default_kind = ACT_MODAL_CHOICE
 
     if candidates is None:
         from ai.game_simulator import GameSimulator

@@ -435,16 +435,19 @@ class TestHandlePopupAndChoices:
         assert handled is True
         assert client.sent_actions[0] == {"mode": 30, "input_text": "Sink Below"}
 
-    @pytest.mark.parametrize("is_my_turn,random_val,expected_choice", [
-        (True, 0.5, "YES"),
-        (True, 0.8, "NO"),
-        (False, 0.5, "NO"),
-        (False, 0.95, "YES"),
+    @pytest.mark.parametrize("is_my_turn,ap,hand,expected_choice", [
+        (True, 0, [], "YES"),
+        (True, 1, [{"cardNumber": "zero_to_sixty_red", "type": "AA"}], "YES"),
+        (True, 1, [{"cardNumber": "sink_below_red", "type": "DR"}], "NO"),
+        (False, 0, [], "NO"),
     ])
-    def test_docrank_choices(self, client, monkeypatch, is_my_turn, random_val, expected_choice):
-        import random
-        monkeypatch.setattr(random, "random", lambda: random_val)
-        state = {"amIActivePlayer": is_my_turn, "turnPlayer": client.player_id if is_my_turn else 2}
+    def test_docrank_choices(self, client, is_my_turn, ap, hand, expected_choice):
+        state = {
+            "amIActivePlayer": is_my_turn,
+            "turnPlayer": client.player_id if is_my_turn else 2,
+            "playerAP": ap,
+            "playerHand": hand,
+        }
 
         handled = choice_handler.handle_popup_and_choices(
             client, state=state, turn_phase="DOCRANK", popup={}, prompt_buttons=[], unpayable_set=set()
@@ -791,17 +794,29 @@ class TestHandlePopupAndChoices:
     def test_choosetop_and_choosebottom(self, client):
         state = {"playerHand": [{"cardNumber": "red_card"}]}
 
-        # CHOOSETOP -> Mode 12
+        # CHOOSETOP -> Mode 8 (PHP-accurate)
         choice_handler.handle_popup_and_choices(
             client, state=state, turn_phase="CHOOSETOP", popup={}, prompt_buttons=[], unpayable_set=set()
         )
-        assert client.sent_actions[-1] == {"mode": 12, "button_input": "red_card"}
+        assert client.sent_actions[-1] == {"mode": 8, "button_input": "red_card"}
 
-        # CHOOSEBOTTOM -> Mode 13
+        # CHOOSEBOTTOM -> Mode 9 (PHP-accurate)
         choice_handler.handle_popup_and_choices(
             client, state=state, turn_phase="CHOOSEBOTTOM", popup={}, prompt_buttons=[], unpayable_set=set()
         )
-        assert client.sent_actions[-1] == {"mode": 13, "button_input": "red_card"}
+        assert client.sent_actions[-1] == {"mode": 9, "button_input": "red_card"}
+
+        # HANDTOPBOTTOM -> Mode 12 (top) / Mode 13 (bottom)
+        choice_handler.handle_popup_and_choices(
+            client, state=state, turn_phase="HANDTOPBOTTOM", popup={}, prompt_buttons=[], unpayable_set=set()
+        )
+        assert client.sent_actions[-1] == {"mode": 12, "button_input": "red_card"}
+
+        choice_handler.handle_popup_and_choices(
+            client, state=state, turn_phase="HANDTOPBOTTOM",
+            popup={"cardsArray": [{"cardNumber": "pass"}]}, prompt_buttons=[], unpayable_set=set()
+        )
+        assert client.sent_actions[-1] == {"mode": 13, "button_input": "pass"}
 
     def test_unhandled_phase_returns_false(self, client):
         handled = choice_handler.handle_popup_and_choices(

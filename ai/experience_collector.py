@@ -7,6 +7,7 @@ import os
 import time
 import math
 import random
+import threading
 import numpy as np
 import torch
 from typing import List, Tuple, Dict, Any, Optional
@@ -50,35 +51,41 @@ def compute_shaped_reward(
     return r_term, 0.0, 0.0
 
 @contextlib.contextmanager
-def file_lock(path, timeout=5.0):
+def file_lock(path, timeout: float = 5.0):
+    lock_path = f"{path}.lock"
+    os.makedirs(os.path.dirname(lock_path) or ".", exist_ok=True)
+    fd = None
+    locked = False
     try:
-        from filelock import FileLock
-        lock = FileLock(f"{path}.lock", timeout=timeout)
-        with lock:
-            yield
-    except ImportError:
-        # Fallback para ambientes sem filelock usando arquivo exclusivo
-        lock_file = f"{path}.lock"
-        start_t = time.time()
-        fd = None
-        while time.time() - start_t < timeout:
+        import fcntl
+        fd = os.open(lock_path, os.O_CREAT | os.O_RDWR)
+        deadline = time.monotonic() + max(0.0, float(timeout))
+        while True:
             try:
-                fd = os.open(lock_file, os.O_CREAT | os.O_EXCL | os.O_RDWR)
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                locked = True
                 break
-            except OSError:
-                time.sleep(0.05)
-        try:
-            yield
-        finally:
-            if fd is not None:
-                try:
-                    os.close(fd)
-                    os.remove(lock_file)
-                except OSError:
-                    pass
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    logger.warning("[file_lock] Timeout ao obter lock em %s. Prosseguindo.", path)
+                    break
+                time.sleep(0.02)
     except Exception as e:
         logger.warning("[file_lock] Aviso ao obter lock em %s: %s. Prosseguindo.", path, e)
+    try:
         yield
+    finally:
+        if fd is not None:
+            if locked:
+                try:
+                    import fcntl
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+                except OSError:
+                    pass
+            try:
+                os.close(fd)
+            except OSError:
+                pass
 
 class SumTree:
     def __init__(self, capacity: int):
@@ -101,13 +108,18 @@ class SumTree:
         p_arr = np.asarray(priorities, dtype=np.float32).flatten()
         tree_indices = idx_arr + (self.capacity - 1)
         self.tree[tree_indices] = p_arr
-        parents = np.unique((tree_indices - 1) // 2)
-        while parents.size > 0 and parents[0] >= 0:
-            left = 2 * parents + 1
-            self.tree[parents] = self.tree[left] + self.tree[left + 1]
-            if parents.size == 1 and parents[0] == 0:
-                break
-            parents = np.unique((parents - 1) // 2)
+        pending = np.unique((tree_indices - 1) // 2)
+        pending = pending[pending >= 0]
+        lvl = int(pending.max() + 1).bit_length() - 1 if pending.size else -1
+        while pending.size > 0 and lvl >= 0:
+            lo = (1 << lvl) - 1
+            cur = pending[pending >= lo]
+            if cur.size:
+                left = 2 * cur + 1
+                self.tree[cur] = self.tree[left] + self.tree[left + 1]
+                nxt = (cur - 1) // 2
+                pending = np.unique(np.concatenate([pending[pending < lo], nxt[nxt >= 0]]))
+            lvl -= 1
 
     def set_all(self, priorities: np.ndarray):
         """
@@ -754,15 +766,16 @@ class ReplayBuffer:
                         weights = data["weights"]
                         aux_delta = data.get("aux_delta_hp", np.zeros(len(states)))
                         aux_dmg = data.get("aux_turn_dmg", np.zeros(len(states)))
+                        hero_ids = data.get("hero_ids", np.zeros(len(states), dtype=np.int32))
                         ptr = {key: data[key] for key in _POINTER_KEYS} if "has_pointer_data" in data.files else None
-                        for j, (s, p, r, w, ad, adm) in enumerate(zip(states, policies, rewards, weights, aux_delta, aux_dmg)):
+                        for j, (s, p, r, w, ad, adm, hid) in enumerate(zip(states, policies, rewards, weights, aux_delta, aux_dmg, hero_ids)):
                             idx = self.pointer
                             self.states[idx] = s
                             self.policies[idx] = p
                             self.values[idx] = float(r)
                             self.aux_delta_hp[idx] = float(ad)
                             self.aux_turn_dmg[idx] = float(adm)
-                            self.hero_ids[idx] = 0
+                            self.hero_ids[idx] = int(hid)
                             if ptr is not None:
                                 for key in _POINTER_KEYS:
                                     getattr(self, key)[idx] = ptr[key][j]
@@ -783,6 +796,14 @@ class ReplayBuffer:
 
 
 _GLOBAL_BUFFER = None
+_GLOBAL_BUFFER_LOCK = threading.Lock()
+
+
+def reset_global_buffer() -> None:
+    global _GLOBAL_BUFFER
+    with _GLOBAL_BUFFER_LOCK:
+        _GLOBAL_BUFFER = None
+
 
 def get_global_buffer(capacity: int = None) -> ReplayBuffer:
     global _GLOBAL_BUFFER
@@ -790,12 +811,13 @@ def get_global_buffer(capacity: int = None) -> ReplayBuffer:
     default_cap = int(env_cap) if env_cap and env_cap.isdigit() else 100000
     target_cap = capacity if capacity is not None else default_cap
 
-    if _GLOBAL_BUFFER is None:
-        _GLOBAL_BUFFER = ReplayBuffer(max_capacity=target_cap)
-        _GLOBAL_BUFFER.load()
-    elif target_cap > _GLOBAL_BUFFER.max_capacity:
-        _GLOBAL_BUFFER.resize(target_cap)
-    return _GLOBAL_BUFFER
+    with _GLOBAL_BUFFER_LOCK:
+        if _GLOBAL_BUFFER is None:
+            _GLOBAL_BUFFER = ReplayBuffer(max_capacity=target_cap)
+            _GLOBAL_BUFFER.load()
+        elif target_cap > _GLOBAL_BUFFER.max_capacity:
+            _GLOBAL_BUFFER.resize(target_cap)
+        return _GLOBAL_BUFFER
 
 
 def save_trajectory_file(
@@ -805,7 +827,8 @@ def save_trajectory_file(
     room_id: str = "",
     player_id: int = 1,
     out_dir: str = "data/trajectories",
-    epoch_ratio: float = 0.0
+    epoch_ratio: float = 0.0,
+    hero_id: int = 0,
 ) -> str:
     """Salva uma trajetória individual de forma atômica e ultrarrápida sem contenção de disco."""
     os.makedirs(out_dir, exist_ok=True)
@@ -815,6 +838,7 @@ def save_trajectory_file(
     parsed_weights = []
     parsed_aux_delta = []
     parsed_aux_dmg = []
+    parsed_hero_ids = []
     ptr_rows = []
 
     for i, step in enumerate(trajectory):
@@ -822,12 +846,30 @@ def save_trajectory_file(
         policy = step[1]
         p_id = step[2]
         board_eval = step[3] if len(step) > 3 else None
+        if len(step) >= 7:
+            step_hero = int(step[6]) if step[6] is not None else hero_id
+        elif len(step) == 5:
+            step_hero = int(step[4]) if step[4] is not None else hero_id
+        else:
+            step_hero = hero_id
 
         r_term = (1.0 if p_id == winner_player_id else -1.0) if winner_player_id in (1, 2) else 0.0
         reward, aux_delta, aux_dmg = compute_shaped_reward(r_term, board_eval, epoch_ratio=epoch_ratio)
 
         w = weights[i] if weights and i < len(weights) else 1.0
-        ptr_rows.append(_pack_pointer_row(getattr(step, "decision", None)))
+        dec = getattr(step, "decision", None)
+        pk = getattr(step, "policy_k", None)
+        if dec is not None and pk is not None:
+            p_arr = np.asarray(pk, dtype=np.float32).flatten()
+            padded_policy = np.zeros(32, dtype=np.float32)
+            n_p = min(len(p_arr), 32)
+            if n_p > 0:
+                padded_policy[:n_p] = p_arr[:n_p]
+                p_sum = float(padded_policy.sum())
+                if p_sum > 1e-6:
+                    padded_policy /= p_sum
+            policy = padded_policy
+        ptr_rows.append(_pack_pointer_row(dec))
 
         parsed_states.append(state)
         parsed_policies.append(policy)
@@ -835,6 +877,7 @@ def save_trajectory_file(
         parsed_weights.append(max(float(w), 0.01))
         parsed_aux_delta.append(aux_delta)
         parsed_aux_dmg.append(aux_dmg)
+        parsed_hero_ids.append(int(step_hero))
 
     if not parsed_states:
         return ""
@@ -849,6 +892,7 @@ def save_trajectory_file(
         weights=np.array(parsed_weights, dtype=np.float32),
         aux_delta_hp=np.array(parsed_aux_delta, dtype=np.float32),
         aux_turn_dmg=np.array(parsed_aux_dmg, dtype=np.float32),
+        hero_ids=np.array(parsed_hero_ids, dtype=np.int32),
         **{key: np.stack([row[j] for row in ptr_rows]) for j, key in enumerate(_POINTER_KEYS)},
         schema_version=np.int32(4),
     )

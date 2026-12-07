@@ -112,7 +112,7 @@ class GameState(BaseModel):
     turnPhase: Any = ""
     
     opponentHand: List[Any] = Field(default_factory=list)
-    opponentHandCount: int = 0
+    opponentHandCount: Optional[int] = None
     
     playerArsenal: List[Any] = Field(default_factory=list)
     playerArse: List[Any] = Field(default_factory=list)
@@ -143,10 +143,15 @@ class GameState(BaseModel):
     promptButtons: List[Any] = Field(default_factory=list)
     buttons: List[Any] = Field(default_factory=list)
 
-    @field_validator("playerHealth", "opponentHealth", "turnNo", "currentTurn", "gameStatus", "turnPlayer", "opponentHandCount", mode="before")
+    @field_validator("playerHealth", "opponentHealth", "turnNo", "currentTurn", "gameStatus", "turnPlayer", mode="before")
     @classmethod
     def clean_ints(cls, v):
         return clean_int_value(v)
+
+    @field_validator("opponentHandCount", mode="before")
+    @classmethod
+    def clean_optional_int(cls, v):
+        return None if v is None else clean_int_value(v)
 
     @field_validator("opponentHand", "playerArsenal", "playerArse", "theirArsenal", "theirArse", "opponentArsenal",
                      "theirItems", "opponentItems", "theirAuras", "opponentAuras", "theirPermanents", "opponentPermanents",

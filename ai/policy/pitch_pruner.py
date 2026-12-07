@@ -13,6 +13,7 @@ def select_best_pitch_card(engine: Any, state: dict, target_cost: int = 1) -> Op
     (Azul 3 > Amarelo 2 > Vermelho 1) e penalizando estritamente peças reservadas do TurnPlan.
     """
     engine.last_pitch_policy_dist = None
+    engine.last_pitch_policy_k = None
     engine.last_pitch_candidates = []
     engine.last_pitch_ismcts_log = None
     hand = state.get("playerHand", [])
@@ -83,6 +84,7 @@ def select_best_pitch_card(engine: Any, state: dict, target_cost: int = 1) -> Op
             "score": score
         })
 
+    pitch_candidates.sort(key=lambda x: x["score"], reverse=True)
     engine.last_pitch_candidates = list(pitch_candidates)
     if not pitch_candidates:
         return None
@@ -94,12 +96,32 @@ def select_best_pitch_card(engine: Any, state: dict, target_cost: int = 1) -> Op
             state.get("opponentHandCount", state.get("theirHandCount", 0))
         )
         if opp_hand_count > 0:
-            best_idx, policy_dist, ismcts_log = engine.ismcts.search_ismcts(
-                state=state,
-                legal_actions=pitch_candidates,
-                num_simulations=engine.num_mcts_sims,
+            use_single_tree = (
+                getattr(engine, "model", None) is not None
+                and hasattr(engine.model, "evaluate_decision")
+                and hasattr(engine.ismcts, "search_single_tree_ismcts")
             )
+            if use_single_tree:
+                try:
+                    best_idx, policy_dist, ismcts_log = engine.ismcts.search_single_tree_ismcts(
+                        state=state,
+                        legal_actions=pitch_candidates,
+                        num_simulations=engine.num_mcts_sims,
+                    )
+                except Exception:
+                    best_idx, policy_dist, ismcts_log = engine.ismcts.search_ismcts(
+                        state=state,
+                        legal_actions=pitch_candidates,
+                        num_simulations=engine.num_mcts_sims,
+                    )
+            else:
+                best_idx, policy_dist, ismcts_log = engine.ismcts.search_ismcts(
+                    state=state,
+                    legal_actions=pitch_candidates,
+                    num_simulations=engine.num_mcts_sims,
+                )
             engine.last_pitch_policy_dist = policy_dist
+            engine.last_pitch_policy_k = getattr(engine.ismcts, "last_policy_k", None)
             engine.last_pitch_ismcts_log = ismcts_log
             try:
                 engine.ismcts_logger.log(
@@ -118,23 +140,30 @@ def select_best_pitch_card(engine: Any, state: dict, target_cost: int = 1) -> Op
                 num_simulations=engine.num_mcts_sims,
             )
             engine.last_pitch_policy_dist = policy_dist
+            engine.last_pitch_policy_k = getattr(engine.mcts, "last_policy_k", None)
             chosen = pitch_candidates[best_idx]
             return chosen["idx"], chosen["name"], chosen["mode"], chosen["card_id"]
 
-    pitch_candidates.sort(key=lambda x: x["score"], reverse=True)
-    engine.last_pitch_candidates = list(pitch_candidates)
     try:
         import numpy as np
         from ai.env.decision import build_decision
         dec = build_decision(state, pitch_candidates, phase="P", player_id=getattr(engine, "player_id", 1), include_pass=False)
         t_probs = dec.teacher_policy_distribution()
-        pol_32 = np.zeros(32, dtype=np.float32)
+        k_len = len(pitch_candidates)
+        pol_k = np.zeros(k_len, dtype=np.float32)
         if len(t_probs) > 0:
-            k = min(32, len(t_probs))
-            pol_32[:k] = 0.5 * t_probs[:k]
-            pol_32[0] += 0.5
+            n_t = min(k_len, len(t_probs))
+            pol_k[:n_t] = 0.5 * t_probs[:n_t]
+            pol_k[0] += 0.5
         else:
-            pol_32[0] = 1.0
+            pol_k[0] = 1.0
+        sk = float(pol_k.sum())
+        if sk > 1e-8:
+            pol_k /= sk
+        engine.last_pitch_policy_k = pol_k
+        pol_32 = np.zeros(32, dtype=np.float32)
+        n_32 = min(32, k_len)
+        pol_32[:n_32] = pol_k[:n_32]
         engine.last_pitch_policy_dist = pol_32
     except Exception:
         pass

@@ -401,3 +401,88 @@ def wait_for_processes(
 
     return False
 
+
+def cleanup_stale_talishar_artifacts(
+    base_dir: str = ".",
+    game_ids: Optional[List[str]] = None,
+    max_age_s: float = 2700,
+    log_max_mb: float = 50,
+) -> dict:
+    """
+    Remove diretórios antigos ou especificados em Talishar/Games/, arquivos órfãos
+    data/trajectories/*.tmp.npz (>600s) e trunca bot_client_out.log / bot_client_err.log
+    quando excedem log_max_mb.
+    """
+    import shutil
+
+    now = time.time()
+    report = {
+        "games_removed": 0,
+        "tmp_traj_removed": 0,
+        "logs_truncated": 0,
+        "skipped_assimilation": False,
+    }
+
+    assim_path = os.path.join(base_dir, "data", ".human_assimilation.json")
+    is_assimilating = False
+    if os.path.exists(assim_path):
+        try:
+            with open(assim_path, "r", encoding="utf-8") as f:
+                if json.load(f).get("status") == "assimilating":
+                    is_assimilating = True
+        except Exception:
+            pass
+
+    games_dir = os.path.join(base_dir, "Talishar", "Games")
+    if is_assimilating:
+        report["skipped_assimilation"] = True
+    elif os.path.isdir(games_dir):
+        target_ids = {str(g) for g in game_ids} if game_ids else None
+        try:
+            for entry in os.scandir(games_dir):
+                if entry.name == "replayCommands.txt" or not entry.is_dir():
+                    continue
+                try:
+                    should_remove = (
+                        entry.name in target_ids
+                        if target_ids is not None
+                        else (now - entry.stat().st_mtime) > max_age_s
+                    )
+                    if should_remove:
+                        shutil.rmtree(entry.path, ignore_errors=True)
+                        if not os.path.exists(entry.path):
+                            report["games_removed"] += 1
+                except OSError:
+                    pass
+        except OSError:
+            pass
+
+    traj_dir = os.path.join(base_dir, "data", "trajectories")
+    if os.path.isdir(traj_dir):
+        try:
+            for entry in os.scandir(traj_dir):
+                if entry.is_file() and entry.name.endswith(".tmp.npz"):
+                    try:
+                        if (now - entry.stat().st_mtime) > 600:
+                            os.remove(entry.path)
+                            report["tmp_traj_removed"] += 1
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+
+    max_bytes = int(log_max_mb * 1024 * 1024)
+    logs_dir = _resolve_logs_dir(base_dir)
+    for fname in ("bot_client_out.log", "bot_client_err.log"):
+        for candidate in {os.path.join(base_dir, fname), os.path.join(logs_dir, fname)}:
+            if os.path.isfile(candidate):
+                try:
+                    if os.path.getsize(candidate) > max_bytes:
+                        with open(candidate, "w", encoding="utf-8"):
+                            pass
+                        report["logs_truncated"] += 1
+                except OSError:
+                    pass
+
+    return report
+

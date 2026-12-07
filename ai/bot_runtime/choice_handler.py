@@ -311,12 +311,21 @@ def handle_popup_and_choices(client, state: dict, turn_phase: str, popup: dict, 
     if turn_phase in ("DOCRANK", "YESNO"):
         if turn_phase == "DOCRANK":
             is_my_turn = state.get("amIActivePlayer", False) or (str(state.get("turnPlayer", "")) == str(client.player_id))
-            if is_my_turn:
-                choice = "YES" if random.random() < 0.75 else "NO"
-                reason = "Exploração de Tempo (+1 AP)" if choice == "YES" else "Estratégia de Setup (Manter Item)"
+            ap = int(state.get("playerAP", state.get("actionPoints", 0)) or 0)
+            hand = state.get("playerHand") or []
+            needs_ap = ap < 1 or any(
+                isinstance(c, dict) and str(c.get("type", "")).upper() not in ("I", "DR", "AR", "INSTANT")
+                for c in hand
+            )
+            if is_my_turn and needs_ap:
+                choice = "YES"
+                reason = "Necessita +1 AP (Tempo/Cartas na Mão)"
+            elif is_my_turn:
+                choice = "NO"
+                reason = "AP Suficiente (Preservar Item)"
             else:
-                choice = "NO" if random.random() < 0.90 else "YES"
-                reason = "Turno Oponente (Preservar Item)" if choice == "NO" else "Exploração"
+                choice = "NO"
+                reason = "Turno Oponente (Preservar Item)"
                 
             client.log(f"[AÇÃO JOGADOR {client.player_id}] Decisão Crank ({reason}) -> {choice}")
             client.send_action(mode=20, button_input=choice)
@@ -349,7 +358,16 @@ def handle_popup_and_choices(client, state: dict, turn_phase: str, popup: dict, 
         
         if p_type in ("YESNO", "DOCRANK"):
             is_my_turn = state.get("amIActivePlayer", False) or (str(state.get("turnPlayer", "")) == str(client.player_id))
-            choice = "YES" if (is_my_turn and random.random() < 0.75) else "NO"
+            if p_type == "DOCRANK":
+                ap = int(state.get("playerAP", state.get("actionPoints", 0)) or 0)
+                hand = state.get("playerHand") or []
+                needs_ap = ap < 1 or any(
+                    isinstance(c, dict) and str(c.get("type", "")).upper() not in ("I", "DR", "AR", "INSTANT")
+                    for c in hand
+                )
+                choice = "YES" if (is_my_turn and needs_ap) else "NO"
+            else:
+                choice = "YES" if is_my_turn else "NO"
             client.log(f"[AÇÃO JOGADOR {client.player_id}] Popup {p_type} -> Respondeu {choice}")
             client.send_action(mode=20, button_input=choice)
             time.sleep(0.002)
@@ -692,6 +710,7 @@ def handle_popup_and_choices(client, state: dict, turn_phase: str, popup: dict, 
 
     if turn_phase in ("CHOOSETOP", "CHOOSEBOTTOM", "HANDTOPBOTTOM"):
         opt_cards = popup.get("cardsArray", popup.get("cards", state.get("deckTop", [])))
+        best_score = 0.0
         if opt_cards:
             best_score = -9999.0
             card_sel = ""
@@ -703,8 +722,14 @@ def handle_popup_and_choices(client, state: dict, turn_phase: str, popup: dict, 
         else:
             hand = state.get("playerHand", [])
             card_sel = str(hand[0].get("cardNumber", "")) if hand else ""
-        client.log(f"[AÇÃO JOGADOR {client.player_id}] Reordenação -> {turn_phase}")
-        client.send_action(mode=12 if turn_phase == "CHOOSETOP" else 13, button_input=card_sel)
+        if turn_phase == "CHOOSETOP":
+            out_mode = 8
+        elif turn_phase == "CHOOSEBOTTOM":
+            out_mode = 9
+        else:
+            out_mode = 12 if (not opt_cards or best_score >= 0) else 13
+        client.log(f"[AÇÃO JOGADOR {client.player_id}] Reordenação -> {turn_phase} (Mode {out_mode})")
+        client.send_action(mode=out_mode, button_input=card_sel)
         time.sleep(0.002)
         return True
 

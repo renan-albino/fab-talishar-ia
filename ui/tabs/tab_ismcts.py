@@ -9,6 +9,7 @@ e log de decisões recentes.
 import os
 import pandas as pd
 import streamlit as st
+from ai.logger import get_logs_dir
 from ui.helpers import read_jsonl_tail, get_fast_line_count
 
 
@@ -17,7 +18,7 @@ def render_tab_ismcts():
     st.subheader("🌐 Telemetria e Diagnóstico ISMCTS (Information Set MCTS)")
     st.caption("Acompanhe em tempo real os mundos determinizados amostrados pela IA, distribuição de confiança e votos de visitas por fase.")
 
-    ismcts_log_path = "logs/ismcts_decisions.jsonl"
+    ismcts_log_path = os.path.join(get_logs_dir(), "ismcts_decisions.jsonl")
     if os.path.exists(ismcts_log_path):
         records = read_jsonl_tail(ismcts_log_path, max_lines=150)
         tot_decisions = get_fast_line_count(ismcts_log_path)

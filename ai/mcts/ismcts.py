@@ -306,7 +306,7 @@ def _ismcts_direct_gpu_worker_process(
             priors, base_value = mcts._evaluate(state_vec)
 
         root = MCTSNode(prior=1.0)
-        mcts._expand(root, legal_actions, priors)
+        mcts._expand(root, legal_actions, priors, state=world_state)
 
         if training_mode and root.children:
             mcts._add_dirichlet_noise(root, len(root.children) + len(root.pending))
@@ -379,6 +379,7 @@ class ISMCTSEngine:
         self.num_worlds       = num_worlds if num_worlds is not None else _get_ismcts_worlds()
         self.concurrency_mode = concurrency_mode
         self._cached_cpu_model: Optional[Any] = None
+        self.last_policy_k: np.ndarray = np.zeros(0, dtype=np.float32)
 
         self._mcts = MCTSEngine(
             model=model,
@@ -463,6 +464,7 @@ class ISMCTSEngine:
         """
         num_legal = len(legal_actions)
         if num_legal == 0:
+            self.last_policy_k = np.zeros(0, dtype=np.float32)
             return 0, np.zeros(32, dtype=np.float32), {}
 
         base_simulations_input = num_simulations
@@ -493,6 +495,7 @@ class ISMCTSEngine:
         worlds = generate_worlds(state=state, opp_hand_count=None, num_worlds=self.num_worlds)
         actual_worlds = len(worlds)
         if actual_worlds == 0:
+            self.last_policy_k = np.full(num_legal, 1.0 / num_legal, dtype=np.float32)
             return 0, np.zeros(32, dtype=np.float32), {}
 
         # Resolução do modo de concorrência ativo
@@ -744,6 +747,7 @@ class ISMCTSEngine:
 
         total_votes = sum(vote_counts.values())
         policy_dist = np.zeros(32, dtype=np.float32)
+        policy_k = np.zeros(num_legal, dtype=np.float32)
         best_idx, best_votes = 0, -1
 
         if total_votes > 0:
@@ -752,6 +756,7 @@ class ISMCTSEngine:
                     act_mode = legal_actions[idx].get("mode", 99)
                     dist_idx = min(act_mode, 31) if act_mode < 32 else (act_mode % 32)
                     policy_dist[dist_idx] += votes / total_votes
+                    policy_k[idx] = votes / total_votes
             
             best_idx = max(vote_counts.keys(), key=lambda i: vote_counts[i] + 0.3 * (q_value_sums.get(i, 0.0) / max(1, vote_counts.get(i, 1))))
             best_votes = vote_counts[best_idx]
@@ -759,6 +764,12 @@ class ISMCTSEngine:
             # Fallback: heurística de scores táticos
             scored = sorted(enumerate(legal_actions), key=lambda x: x[1].get("score", 0), reverse=True)
             best_idx = scored[0][0] if scored else 0
+            policy_k.fill(1.0 / num_legal)
+
+        k_sum = float(policy_k.sum())
+        if k_sum > 0:
+            policy_k /= k_sum
+        self.last_policy_k = policy_k
 
         confidence = best_votes / total_votes if total_votes > 0 else 0.0
 
@@ -829,6 +840,71 @@ class ISMCTSEngine:
         self._mcts._cache_put(ck, res)
         return res
 
+    @staticmethod
+    def _canon_action_key(act: Dict[str, Any], occ_idx: int = 0) -> Tuple[str, str, int, int]:
+        return (
+            str(act.get("type", "")).lower(),
+            str(act.get("name", act.get("cardNumber", ""))).lower(),
+            int(act.get("mode", 99) or 99),
+            int(occ_idx),
+        )
+
+    def _evaluate_leaf_value(self, state: Any) -> float:
+        ck = self._mcts._get_obs_cache_key(state=state) + b":v"
+        cached = self._mcts._cache_get(ck)
+        if cached is not None:
+            return float(cached[1])
+        if self.model is not None and hasattr(self.model, "predict_observation_values"):
+            try:
+                val = float(self.model.predict_observation_values([state], device=self.device)[0])
+                self._mcts._cache_put(ck, (np.zeros(0, dtype=np.float32), val))
+                return val
+            except Exception:
+                pass
+        _, val = self._evaluate_obs_cached(state)
+        self._mcts._cache_put(ck, (np.zeros(0, dtype=np.float32), float(val)))
+        return float(val)
+
+    def _match_depth2_active(
+        self,
+        parent_node: MCTSNode,
+        children_by_key: Dict[Tuple[str, str, int, int], MCTSNode],
+        sub_actions: List[Dict[str, Any]],
+        sub_priors: np.ndarray,
+        sub_state: Any,
+    ) -> List[Tuple[MCTSNode, Dict[str, Any]]]:
+        seen: Dict[Tuple[str, str, int], int] = {}
+        keys: List[Tuple[str, str, int, int]] = []
+        for act in sub_actions:
+            base = (str(act.get("type", "")).lower(), str(act.get("name", act.get("cardNumber", ""))).lower(), int(act.get("mode", 99) or 99))
+            occ = seen.get(base, 0)
+            seen[base] = occ + 1
+            keys.append(self._canon_action_key(act, occ))
+
+        if not parent_node.is_expanded:
+            self._mcts._expand(parent_node, sub_actions, sub_priors, state=sub_state)
+            for gc in parent_node.children.values():
+                if 0 <= gc.action_id < len(keys):
+                    children_by_key[keys[gc.action_id]] = gc
+        else:
+            self._mcts._progressive_widen(parent_node, parent_node.visit_count)
+
+        pending_nodes = {gc for k, gc in parent_node.children.items() if k < 0}
+        active_pairs: List[Tuple[MCTSNode, Dict[str, Any]]] = []
+        for i, (ckey, act) in enumerate(zip(keys, sub_actions)):
+            gc = children_by_key.get(ckey)
+            if gc is not None:
+                if gc not in pending_nodes:
+                    active_pairs.append((gc, act))
+            else:
+                p_i = float(sub_priors[i]) if i < len(sub_priors) else (1.0 / max(1, len(sub_actions)))
+                new_id = max((k for k in parent_node.children if k >= 0), default=-1) + 1
+                gc = MCTSNode(prior=max(1e-6, p_i), parent=parent_node, action_id=new_id, action_name=str(act.get("name", i)))
+                parent_node.children[new_id] = gc
+                children_by_key[ckey] = gc
+                active_pairs.append((gc, act))
+        return active_pairs
+
     def search_single_tree_ismcts(
         self,
         state: Dict[str, Any],
@@ -850,6 +926,7 @@ class ISMCTSEngine:
         """
         num_legal = len(legal_actions)
         if num_legal == 0:
+            self.last_policy_k = np.zeros(0, dtype=np.float32)
             return 0, np.zeros(32, dtype=np.float32), {}
 
         if num_simulations is None:
@@ -872,6 +949,7 @@ class ISMCTSEngine:
             self._mcts._add_dirichlet_noise(root, len(root.children) + len(root.pending))
 
         rng = random.Random()
+        depth2_children_by_key: Dict[int, Dict[Tuple[str, str, int, int], MCTSNode]] = {}
         step_count = int(state.get("turnNo", state.get("currentTurn", state.get("step_count", 0))) or 0) if isinstance(state, (dict, ImmutableGameState)) else 0
         raw_phase = state.get("turnPhase", state.get("phase", "M"))
         if isinstance(raw_phase, dict) or isinstance(raw_phase, ImmutableGameState):
@@ -901,8 +979,9 @@ class ISMCTSEngine:
                 root_phase == "M"
                 and not is_pass_1
                 and act_1_type not in ("equipment_ability", "weapon_buff", "hero_ability", "pitch", "arsenal")
-                and int(act_1.get("power", act_1.get("attackPower", 1)) or 0) > 0
+                and int(act_1.get("power", act_1.get("attackPower", 0)) or 0) > 0
             )
+            children_by_key = depth2_children_by_key.setdefault(best_child.action_id, {})
 
             if max_depth >= 2 and is_attack_1:
                 # Nível 1: Declaração do ataque (sem desconto heurístico prematuro)
@@ -922,36 +1001,45 @@ class ISMCTSEngine:
                     "opponentHandCount": len(next_world.get("playerHand", ())),
                     "playerEquipment": next_world.get("opponentEquipment", ()),
                     "opponentEquipment": next_world.get("playerEquipment", ()),
+                    "playerArsenal": next_world.get("opponentArsenal", next_world.get("opponentArse", ())),
+                    "opponentArsenal": next_world.get("playerArsenal", next_world.get("playerArse", ())),
+                    "playerDeck": next_world.get("opponentDeck", ()),
+                    "opponentDeck": next_world.get("playerDeck", ()),
+                    "playerDeckCount": int(next_world.get("opponentDeckCount", len(next_world.get("opponentDeck", ())))),
+                    "opponentDeckCount": int(next_world.get("playerDeckCount", len(next_world.get("playerDeck", ())))),
+                    "playerAuras": next_world.get("opponentAuras", ()),
+                    "opponentAuras": next_world.get("playerAuras", ()),
+                    "playerWeapons": next_world.get("opponentWeapons", ()),
+                    "opponentWeapons": next_world.get("playerWeapons", ()),
+                    "playerAllies": next_world.get("opponentAllies", ()),
+                    "opponentAllies": next_world.get("playerAllies", ()),
+                    "playerItems": next_world.get("opponentItems", ()),
+                    "opponentItems": next_world.get("playerItems", ()),
+                    "playerBanish": next_world.get("opponentBanish", ()),
+                    "opponentBanish": next_world.get("playerBanish", ()),
                     "playerDiscard": next_world.get("opponentDiscard", ()),
                     "opponentDiscard": next_world.get("playerDiscard", ()),
                     "playerPitch": next_world.get("opponentPitch", ()),
                     "opponentPitch": next_world.get("playerPitch", ()),
+                    "playerResources": int(next_world.get("opponentResources", 0) or 0),
+                    "playerPitchCount": int(next_world.get("opponentPitchCount", len(next_world.get("opponentPitch", ()))) or 0),
+                    "playerAP": int(next_world.get("opponentAP", 0) or 0),
                     "activeChainLink": next_world.get("activeChainLink", ImmutableGameState({})),
                     "turnPhase": "B",
                     "turnNo": step_count,
                 })
                 def_actions = GameSimulator.get_fast_legal_actions(def_state)
                 def_priors, def_val = self._evaluate_obs_cached(def_state, candidates=def_actions)
-
-                if not best_child.is_expanded:
-                    self._mcts._expand(best_child, def_actions, def_priors, state=def_state)
-                else:
-                    self._mcts._progressive_widen(best_child, best_child.visit_count)
-
-                def_active = [
-                    gc for k, gc in best_child.children.items()
-                    if k >= 0 and gc.action_id < len(def_actions)
-                ]
-                if def_active:
-                    for gc in def_active:
+                def_pairs = self._match_depth2_active(best_child, children_by_key, def_actions, def_priors, def_state)
+                if def_pairs:
+                    for gc, _ in def_pairs:
                         gc.availability_count += 1
-                    chosen_def_node = max(
-                        def_active,
-                        key=lambda gc: gc.puct_score(best_child.visit_count, c_puct=self.c_puct, use_availability=True),
+                    chosen_def_node, def_act = max(
+                        def_pairs,
+                        key=lambda pair: pair[0].puct_score(best_child.visit_count, c_puct=self.c_puct, use_availability=True),
                     )
-                    def_act = def_actions[chosen_def_node.action_id]
                     after_def, _ = GameSimulator.simulate_step(def_state, def_act, with_vector=False)
-                    _, v_leaf_def = self._evaluate_obs_cached(after_def)
+                    v_leaf_def = self._evaluate_leaf_value(after_def)
                     # Perspectiva do defensor (player 2): +v_leaf_def
                     chosen_def_node.visit_count += 1
                     chosen_def_node.value_sum += float(v_leaf_def)
@@ -964,29 +1052,23 @@ class ISMCTSEngine:
                 if max_depth >= 2 and not is_pass_1 and root_phase == "M" and int(next_world.get("playerAP", 0) or 0) > 0:
                     cont_actions = GameSimulator.get_fast_legal_actions(next_world)
                     cont_priors, cont_val = self._evaluate_obs_cached(next_world, candidates=cont_actions)
-                    if not best_child.is_expanded:
-                        self._mcts._expand(best_child, cont_actions, cont_priors, state=next_world)
-                    cont_active = [
-                        gc for k, gc in best_child.children.items()
-                        if k >= 0 and gc.action_id < len(cont_actions)
-                    ]
-                    if cont_active:
-                        for gc in cont_active:
+                    cont_pairs = self._match_depth2_active(best_child, children_by_key, cont_actions, cont_priors, next_world)
+                    if cont_pairs:
+                        for gc, _ in cont_pairs:
                             gc.availability_count += 1
-                        chosen_cont = max(
-                            cont_active,
-                            key=lambda gc: gc.puct_score(best_child.visit_count, c_puct=self.c_puct, use_availability=True),
+                        chosen_cont, cont_act = max(
+                            cont_pairs,
+                            key=lambda pair: pair[0].puct_score(best_child.visit_count, c_puct=self.c_puct, use_availability=True),
                         )
-                        after_cont, _ = GameSimulator.simulate_step(next_world, cont_actions[chosen_cont.action_id], with_vector=False)
-                        _, v_leaf = self._evaluate_obs_cached(after_cont)
+                        after_cont, _ = GameSimulator.simulate_step(next_world, cont_act, with_vector=False)
+                        v_leaf = self._evaluate_leaf_value(after_cont)
                         chosen_cont.visit_count += 1
                         chosen_cont.value_sum += float(v_leaf)
                         v_for_root = float(v_leaf)
                     else:
                         v_for_root = float(cont_val)
                 else:
-                    _, v_leaf = self._evaluate_obs_cached(next_world)
-                    v_for_root = float(v_leaf)
+                    v_for_root = self._evaluate_leaf_value(next_world)
 
             best_child.visit_count += 1
             best_child.value_sum += v_for_root
@@ -1006,6 +1088,7 @@ class ISMCTSEngine:
 
         total_votes = sum(vote_counts.values())
         policy_dist = np.zeros(32, dtype=np.float32)
+        policy_k = np.zeros(num_legal, dtype=np.float32)
         if total_votes > 0:
             for idx, votes in vote_counts.items():
                 act_mode = int(legal_actions[idx].get("mode", 99) or 99)
@@ -1015,6 +1098,13 @@ class ISMCTSEngine:
                 else:
                     dist_idx = min(act_mode, 31) if act_mode < 32 else (act_mode % 32)
                 policy_dist[dist_idx] += votes / total_votes
+                policy_k[idx] = votes / total_votes
+        else:
+            policy_k.fill(1.0 / num_legal)
+        k_sum = float(policy_k.sum())
+        if k_sum > 0:
+            policy_k /= k_sum
+        self.last_policy_k = policy_k
 
         best_idx = self._mcts._select_action(root, legal_actions, training_mode, step_count=step_count)
         best_votes = vote_counts.get(best_idx, 0)
@@ -1074,7 +1164,7 @@ class ISMCTSEngine:
             priors, base_value = self._mcts._evaluate(state_vec)
 
         root = MCTSNode(prior=1.0)
-        self._mcts._expand(root, legal_actions, priors)
+        self._mcts._expand(root, legal_actions, priors, state=world_state)
 
         if training_mode and root.children:
             self._mcts._add_dirichlet_noise(root, len(root.children) + len(root.pending))

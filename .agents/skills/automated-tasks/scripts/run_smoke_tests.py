@@ -57,6 +57,7 @@ SYNTAX_PATTERNS = [
     "ai/hero_strategies/*.py",
     "ai/bot_runtime/*.py",
     "ai/common/*.py",
+    "ai/env/*.py",
     "deck_manager/*.py",
     "stats/*.py",
     "ui/*.py",

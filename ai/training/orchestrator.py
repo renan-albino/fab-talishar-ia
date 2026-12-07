@@ -29,7 +29,7 @@ if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
 
 from config.settings import SETTINGS
-from ai.model import FaBPolicyValueNetwork, create_model
+from ai.model import FaBPolicyValueNetwork, create_model, atomic_torch_save
 from ai.experience_collector import get_global_buffer
 from ai.training.matchup_engine import RoundRobinMatchupEngine
 
@@ -47,6 +47,7 @@ from ai.training.process_supervisor import (
     wait_for_processes,
     get_room_telemetry,
     get_room_summary_info,
+    cleanup_stale_talishar_artifacts,
 )
 
 
@@ -120,25 +121,37 @@ class GPUTrainingOrchestrator:
     @property
     def config(self) -> Dict[str, Any]:
         """Retorna o dicionário de configurações ativas mesclando SETTINGS e overrides."""
-        return {
-            "device":              self._extra.get("device", SETTINGS.device),
-            "num_workers":         self._extra.get("num_workers", SETTINGS.num_workers),
-            "batch_size":          self._extra.get("batch_size", SETTINGS.batch_size),
-            "learning_rate":       self._extra.get("learning_rate", SETTINGS.learning_rate),
-            "buffer_capacity":     self._extra.get("buffer_capacity", SETTINGS.buffer_capacity),
-            "mcts_sims":           self._extra.get("mcts_sims", SETTINGS.mcts_simulations),
-            "fp16":                self._extra.get("fp16", SETTINGS.fp16),
-            "save_interval_games": self._extra.get("save_interval_games", SETTINGS.save_interval_games),
-            "training_decks":      self._extra.get("training_decks", []),
-            "ismcts_concurrency":  self._extra.get("ismcts_concurrency", getattr(SETTINGS, "default_ismcts_concurrency", "threads")),
-            "max_resources":       SETTINGS.max_resources_mode,
-            "headless":            self._extra.get("headless", False),
-            "max_epochs":          self._extra.get("max_epochs", None),
-            "bot_device":          self._extra.get("bot_device", None),
-            "train_steps":         self._extra.get("train_steps", 1),
-            "matchup_mode":        self._extra.get("matchup_mode", "cross"),
-            "teacher_kl_weight":   self._extra.get("teacher_kl_weight", getattr(self, "teacher_kl_weight", getattr(SETTINGS, "teacher_kl_weight", 0.25))),
+        cfg = dict(self._extra)
+        defaults = {
+            "device":               SETTINGS.device,
+            "num_workers":          SETTINGS.num_workers,
+            "batch_size":           SETTINGS.batch_size,
+            "learning_rate":        SETTINGS.learning_rate,
+            "buffer_capacity":      SETTINGS.buffer_capacity,
+            "mcts_sims":            SETTINGS.mcts_simulations,
+            "fp16":                 SETTINGS.fp16,
+            "save_interval_games":  SETTINGS.save_interval_games,
+            "training_decks":       [],
+            "ismcts_concurrency":   getattr(SETTINGS, "default_ismcts_concurrency", "threads"),
+            "max_resources":        SETTINGS.max_resources_mode,
+            "headless":             False,
+            "max_epochs":           None,
+            "bot_device":           None,
+            "train_steps":          1,
+            "matchup_mode":         "cross",
+            "teacher_kl_weight":    getattr(self, "teacher_kl_weight", getattr(SETTINGS, "teacher_kl_weight", 0.25)),
+            "batched_inference":    False,
+            "league_play":          False,
+            "league_prob":          0.25,
+            "league_daemon":        False,
+            "curriculum":           False,
+            "sprt_max_pairs":       24,
+            "sprt_interval_epochs": 5,
+            "checkpoint_dir":       SETTINGS.checkpoint_dir,
         }
+        for k, v in defaults.items():
+            cfg.setdefault(k, v)
+        return cfg
 
     # ── Métricas persistidas (API pública para dashboard) ────────
 
@@ -265,6 +278,37 @@ class GPUTrainingOrchestrator:
         else:
             scaler = torch.cuda.amp.GradScaler(enabled=use_fp16)
 
+        # Restaura estado do otimizador/scheduler/scaler se disponível
+        trainer_state_path = os.path.join(str(SETTINGS.checkpoint_dir), "trainer_state.pt")
+        if os.path.exists(trainer_state_path):
+            try:
+                t_state = torch.load(trainer_state_path, map_location=device, weights_only=False)
+                if isinstance(t_state, dict):
+                    if "optimizer" in t_state:
+                        optimizer.load_state_dict(t_state["optimizer"])
+                    if "scheduler" in t_state:
+                        scheduler.load_state_dict(t_state["scheduler"])
+                    if "scaler" in t_state and t_state["scaler"] is not None:
+                        scaler.load_state_dict(t_state["scaler"])
+                    if "epoch" in t_state:
+                        self.stats["epochs_completed"] = max(int(self.stats.get("epochs_completed", 0)), int(t_state["epoch"]))
+                    if "total_games" in t_state:
+                        self.stats["total_games"] = max(int(self.stats.get("total_games", 0)), int(t_state["total_games"]))
+                    if "teacher_kl_weight" in t_state and "teacher_kl_weight" not in self._extra:
+                        self.teacher_kl_weight = float(t_state["teacher_kl_weight"])
+            except Exception as e:
+                print(f"[Treinador] ⚠ Aviso ao restaurar trainer_state.pt (iniciando do zero): {e}", flush=True)
+
+        def _build_trainer_state() -> Dict[str, Any]:
+            return {
+                "optimizer": optimizer.state_dict(),
+                "scheduler": scheduler.state_dict(),
+                "scaler": scaler.state_dict(),
+                "epoch": int(self.stats.get("epochs_completed", 0)),
+                "total_games": int(self.stats.get("total_games", 0)),
+                "teacher_kl_weight": float(self.teacher_kl_weight),
+            }
+
         buffer_cap = int(cfg.get("buffer_capacity", SETTINGS.buffer_capacity))
         os.environ["FAB_BUFFER_CAPACITY"] = str(buffer_cap)
         buffer = get_global_buffer(buffer_cap)
@@ -282,6 +326,8 @@ class GPUTrainingOrchestrator:
 
         games_since_save = 0
         last_saved_epoch = self.stats.get("epochs_completed", 0)
+        sim2real_batch_count = 0
+        consecutive_failed_batches = 0
 
         while self.is_running:
             cfg = self.config
@@ -336,8 +382,12 @@ class GPUTrainingOrchestrator:
                 else:
                     loop_model = self.model
 
-                headless_env = HeadlessSelfPlayLoop(loop_model, mcts_sims=mcts_sims_val, device=str(device))
+                try:
+                    headless_env = HeadlessSelfPlayLoop(loop_model, mcts_sims=mcts_sims_val, device=str(device), training_mode=True)
+                except TypeError:
+                    headless_env = HeadlessSelfPlayLoop(loop_model, mcts_sims=mcts_sims_val, device=str(device))
                 futures = []
+                future_to_room = {}
                 try:
                     with concurrent.futures.ThreadPoolExecutor(max_workers=num_workers) as executor:
                         for _ in range(num_workers):
@@ -347,7 +397,9 @@ class GPUTrainingOrchestrator:
                             room_id = f"Train_{uuid.uuid4().hex[:8]}"
                             batch_rooms.append((room_id, d1, d2))
                             opp_net = self._sample_league_opponent(cfg)
-                            futures.append(executor.submit(headless_env.play_game, d1, d2, opp_net))
+                            fut = executor.submit(headless_env.play_game, d1, d2, opp_net)
+                            futures.append(fut)
+                            future_to_room[fut] = (room_id, d1, d2)
 
                         if batch_rooms:
                             r0 = batch_rooms[0]
@@ -362,6 +414,17 @@ class GPUTrainingOrchestrator:
                                 traj, winner = future.result(timeout=SETTINGS.game_timeout_seconds)
                                 completed_headless += 1
                                 headless_samples_ingested += buffer.ingest_from_memory([(traj, winner)], epoch_ratio=epoch_ratio)
+                                r_id, d1_s, d2_s = future_to_room[future]
+                                recorded_rooms.add(r_id)
+                                try:
+                                    from stats_manager import update_match_result, get_expected_starting_health
+                                    base_hp = int(get_expected_starting_health(d1_s)) if callable(get_expected_starting_health) else 40
+                                    p1_hp = base_hp if winner == 1 else (0 if winner == 2 else base_hp // 2)
+                                    p2_hp = base_hp if winner == 2 else (0 if winner == 1 else base_hp // 2)
+                                    turns = max(1, len(traj) // 2) if isinstance(traj, list) else 1
+                                    update_match_result(r_id, d1_s, d2_s, p1_hp, p2_hp, turns, int(winner or 0))
+                                except Exception:
+                                    pass
                                 d_cnt = len(traj) if isinstance(traj, list) else "?"
                                 w_label = f"Vencedor: {winner}" if winner else "Empate"
                                 print(f"[Treinador] 🏁 Jogo Headless {completed_headless}/{len(futures)} concluído ({w_label}, {d_cnt} decisões)", flush=True)
@@ -372,7 +435,7 @@ class GPUTrainingOrchestrator:
                     if evaluator is not None:
                         evaluator.stop()
 
-                num_finished = len(futures)
+                num_finished = completed_headless
                 self.stats["total_games"] += num_finished
                 games_since_save += num_finished
                 print(f"[Treinador] 🎮 Lote Headless concluído: {num_finished} partidas | +{headless_samples_ingested} amostras ingeridas | Total: {self.stats['total_games']} partidas", flush=True)
@@ -502,6 +565,33 @@ class GPUTrainingOrchestrator:
                 else:
                     print(f"[Treinador] 🎮 Lote Sim2Real concluído: {num_finished} partidas finalizadas | Total: {self.stats['total_games']} partidas", flush=True)
 
+                # Limpeza de artefatos do Talishar/Games por lote + varredura periódica TTL
+                sim2real_batch_count += 1
+                finished_game_ids = []
+                for r_id, _, _ in batch_rooms:
+                    gid_file = os.path.join(logs_dir, f"{r_id}_game_id.txt")
+                    if os.path.exists(gid_file):
+                        try:
+                            with open(gid_file, "r", encoding="utf-8") as gf:
+                                gid_val = gf.read().strip()
+                                if gid_val:
+                                    finished_game_ids.append(gid_val)
+                        except Exception:
+                            pass
+                if finished_game_ids:
+                    cleanup_stale_talishar_artifacts(base_dir=BASE_DIR, game_ids=finished_game_ids)
+                if sim2real_batch_count % 20 == 0:
+                    cleanup_stale_talishar_artifacts(base_dir=BASE_DIR)
+
+                # Backoff exponencial limitado se todos os bots do lote falharem consecutivamente
+                if batch_rooms and failed_procs == len(batch_rooms):
+                    consecutive_failed_batches += 1
+                    backoff_s = min(30.0, 2.0 * consecutive_failed_batches)
+                    print(f"[Treinador] ⏳ Todos os bots falharam ({consecutive_failed_batches}x seguidas). Backoff de {backoff_s:.0f}s...", flush=True)
+                    time.sleep(backoff_s)
+                else:
+                    consecutive_failed_batches = 0
+
             # ── 3. Atualizar ELO com resultados das partidas ────────
             for room_id, d1_slug, d2_slug in batch_rooms:
                 if room_id not in recorded_rooms:
@@ -565,6 +655,17 @@ class GPUTrainingOrchestrator:
                 if len(self.stats["history"]) > 200:
                     self.stats["history"].pop(0)
 
+                sprt_interval = max(1, int(cfg.get("sprt_interval_epochs", 5)))
+                if bool(cfg.get("league_daemon", False)) and (self.stats["epochs_completed"] % sprt_interval == 0):
+                    try:
+                        self.evaluate_and_gate_with_sprt(
+                            self.model,
+                            decks_pool=decks_pool,
+                            max_pairs=int(cfg.get("sprt_max_pairs", 24)),
+                        )
+                    except Exception as e:
+                        print(f"[SPRT] ⚠ Erro no gating periódico: {e}", flush=True)
+
                 max_ep = cfg.get("max_epochs")
                 if max_ep is not None and self.stats["epochs_completed"] >= int(max_ep):
                     print(f"[Treinador] 🏁 Meta de {max_ep} época(s) atingida. Finalizando loop...", flush=True)
@@ -580,14 +681,14 @@ class GPUTrainingOrchestrator:
             if games_since_save >= save_interval and (self.stats["epochs_completed"] > last_saved_epoch or newly_ingested > 0):
                 games_since_save = 0
                 last_saved_epoch = self.stats["epochs_completed"]
-                self._save_checkpoint(self.model, buffer, epoch=last_saved_epoch)
+                self._save_checkpoint(self.model, buffer, epoch=last_saved_epoch, trainer_state=_build_trainer_state())
 
             if newly_ingested == 0 and headless_samples_ingested == 0:
                 time.sleep(0.05)
 
         # Ao parar, garante que salva o estado final de forma síncrona
         if self.model is not None:
-            self._save_checkpoint(self.model, buffer, async_save=False, epoch=self.stats.get("epochs_completed"))
+            self._save_checkpoint(self.model, buffer, async_save=False, epoch=self.stats.get("epochs_completed"), trainer_state=_build_trainer_state())
         self.save_metrics()
 
     # ── Helpers internos ──────────────────────────────────────────
@@ -768,9 +869,38 @@ class GPUTrainingOrchestrator:
 
         return tuple(_safe_float(x) for x in m_list)
 
+    def _compute_curriculum_weights(self, pool: List[str]) -> Optional[Dict[str, float]]:
+        if not bool(self.config.get("curriculum", False)) or not pool:
+            return None
+        try:
+            from stats_manager import get_stats_data, get_hero_training_recommendations, canonicalize_deck_name
+            deck_stats = (get_stats_data() or {}).get("deck_stats", {})
+            recs = get_hero_training_recommendations(deck_stats)
+            bottlenecks = {r.get("deck") for r in recs.get("bottlenecks", [])}
+            under_sampled = {r.get("deck") for r in recs.get("under_sampled", [])}
+            weights: Dict[str, float] = {}
+            for slug in pool:
+                canon = canonicalize_deck_name(slug)
+                info = deck_stats.get(canon) or deck_stats.get(slug) or {}
+                matches = int(info.get("matches", 0))
+                wins = int(info.get("wins", 0))
+                wr = (wins / matches * 100.0) if matches > 0 else 50.0
+                w = 1.0
+                if (matches >= 3 and wr < 45.0) or canon in bottlenecks:
+                    w += 1.0
+                if matches < 6 or canon in under_sampled:
+                    w += 0.75
+                if matches >= 10 and wr > 65.0:
+                    w = max(0.25, w * 0.5)
+                weights[slug] = max(0.25, round(w, 3))
+            return weights
+        except Exception:
+            return None
+
     def _next_deck_pair(self, pool: List[str]):
         matchup_mode = str(self.config.get("matchup_mode", "cross")).lower()
-        d1, d2 = self.matchup_engine.next_pair(pool, mode=matchup_mode)
+        deck_weights = self._compute_curriculum_weights(pool)
+        d1, d2 = self.matchup_engine.next_pair(pool, mode=matchup_mode, deck_weights=deck_weights)
         self.deck_rot_idx += 1
         return d1, d2
 
@@ -790,15 +920,18 @@ class GPUTrainingOrchestrator:
         if not os.path.exists(ckpt_dir):
             return None
 
-        ckpts = [os.path.join(ckpt_dir, f) for f in os.listdir(ckpt_dir) if f.endswith(".pt")]
+        ckpts = [
+            os.path.join(ckpt_dir, f)
+            for f in os.listdir(ckpt_dir)
+            if f.endswith(".pt") and f != "trainer_state.pt"
+        ]
         if not ckpts:
             return None
 
         chosen_ckpt = random.choice(ckpts)
         try:
-            from ai.model import create_model
-            opp_net, _ = create_model()
-            opp_net.load_state_dict(torch.load(chosen_ckpt, map_location="cpu", weights_only=True))
+            target_dev = str(cfg.get("device") or "cpu")
+            opp_net, _ = create_model(checkpoint_path=chosen_ckpt, device=target_dev)
             opp_net.eval()
             return opp_net
         except Exception:
@@ -820,11 +953,12 @@ class GPUTrainingOrchestrator:
         self,
         challenger_model: FaBPolicyValueNetwork,
         decks_pool: Optional[List[str]] = None,
-        max_pairs: int = 8,
+        max_pairs: Optional[int] = None,
     ) -> Dict[str, Any]:
         """
         Avalia challenger_model contra SETTINGS.teacher_checkpoint via SPRT pareado espelhado.
-        Somente quando aprovado ('accept') reduz self.teacher_kl_weight.
+        Promove o candidato (salvando atomicamente + reduzindo teacher_kl_weight) quando aprovado,
+        ou faz rollback para SETTINGS.teacher_checkpoint quando rejeitado.
         """
         device_str = str(self.config.get("device", "cpu"))
         ckpt_path = str(SETTINGS.teacher_checkpoint) if os.path.exists(str(SETTINGS.teacher_checkpoint)) else None
@@ -833,6 +967,7 @@ class GPUTrainingOrchestrator:
 
         pool = decks_pool or self._get_all_decks()
         mcts_sims = int(self.config.get("mcts_sims", 8))
+        eff_max_pairs = int(max_pairs if max_pairs is not None else self.config.get("sprt_max_pairs", 24))
 
         sprt_fn = run_paired_sprt_benchmark
         if sprt_fn is _ORIG_RUN_PAIRED_SPRT and _benchmark_sprt.run_paired_sprt_benchmark is not _ORIG_RUN_PAIRED_SPRT:
@@ -842,15 +977,36 @@ class GPUTrainingOrchestrator:
             challenger_model=challenger_model,
             baseline_model=baseline_model,
             decks_pool=pool,
-            max_pairs=max_pairs,
+            max_pairs=eff_max_pairs,
             mcts_sims=mcts_sims,
             device=device_str,
+            p0=float(getattr(SETTINGS, "sprt_p0", 0.50)),
+            p1=float(getattr(SETTINGS, "sprt_p1", 0.55)),
+            alpha=float(getattr(SETTINGS, "sprt_alpha", 0.05)),
+            beta=float(getattr(SETTINGS, "sprt_beta", 0.05)),
         )
-        if res.get("status") == "accept":
+        promoted = bool(
+            res.get("status") == "accept"
+            or (int(res.get("games_played", 0)) >= 40 and float(res.get("winrate", 0.0)) >= 0.55)
+        )
+        res["promoted"] = promoted
+        if promoted:
             cur_kl = float(getattr(self, "teacher_kl_weight", getattr(SETTINGS, "teacher_kl_weight", 0.25)))
             self.teacher_kl_weight = max(0.05, cur_kl * 0.85)
             if "teacher_kl_weight" in self._extra:
                 self._extra["teacher_kl_weight"] = self.teacher_kl_weight
+            state_cpu = {
+                k: (v.detach().cpu().clone() if torch.is_tensor(v) else v)
+                for k, v in challenger_model.state_dict().items()
+            }
+            atomic_torch_save(state_cpu, str(SETTINGS.teacher_checkpoint))
+            ep = int(self.stats.get("epochs_completed", 0))
+            gen_path = os.path.join(str(SETTINGS.checkpoint_dir), f"gen_{ep:04d}.pt")
+            atomic_torch_save(state_cpu, gen_path)
+            print(f"[SPRT] ✅ Candidato PROMOVIDO (WR={res.get('winrate', 0.0):.2%}, jogos={res.get('games_played', 0)}) -> {gen_path}", flush=True)
+        elif res.get("status") == "reject" and ckpt_path is not None and self.model is not None:
+            self.model.load_state_dict(baseline_model.state_dict())
+            print(f"[SPRT] ⏪ Candidato REJEITADO (WR={res.get('winrate', 0.0):.2%}) — rollback para {ckpt_path}", flush=True)
         return res
 
     def _update_elo(self, room_id: str, d1_slug: str, d2_slug: str):
@@ -893,16 +1049,30 @@ class GPUTrainingOrchestrator:
         buffer,
         async_save: bool = True,
         epoch: Optional[int] = None,
+        trainer_state: Optional[Dict[str, Any]] = None,
     ):
-        os.makedirs(SETTINGS.checkpoint_dir, exist_ok=True)
+        ckpt_dir = str(SETTINGS.checkpoint_dir)
+        os.makedirs(ckpt_dir, exist_ok=True)
         state_dict_cpu = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
+        trainer_state_copy = dict(trainer_state) if isinstance(trainer_state, dict) else None
 
         def _do_save():
             try:
-                torch.save(state_dict_cpu, SETTINGS.teacher_checkpoint)
+                atomic_torch_save(state_dict_cpu, str(SETTINGS.teacher_checkpoint))
                 if epoch is not None:
-                    gen_path = os.path.join(str(SETTINGS.checkpoint_dir), f"gen_{int(epoch):04d}.pt")
-                    torch.save(state_dict_cpu, gen_path)
+                    gen_path = os.path.join(ckpt_dir, f"gen_{int(epoch):04d}.pt")
+                    atomic_torch_save(state_dict_cpu, gen_path)
+                    gens = sorted(
+                        f for f in os.listdir(ckpt_dir)
+                        if f.startswith("gen_") and f.endswith(".pt")
+                    )
+                    for old_gen in gens[:-5]:
+                        try:
+                            os.remove(os.path.join(ckpt_dir, old_gen))
+                        except OSError:
+                            pass
+                if trainer_state_copy is not None:
+                    atomic_torch_save(trainer_state_copy, os.path.join(ckpt_dir, "trainer_state.pt"))
                 if buffer is not None and hasattr(buffer, "save"):
                     buffer.save()
                 print(f"[Treinador] 💾 Checkpoint salvo: {SETTINGS.teacher_checkpoint}", flush=True)
@@ -932,6 +1102,10 @@ if __name__ == "__main__":
     parser.add_argument("--max-resources", action="store_true", help="Enable maximum hardware utilization mode")
     parser.add_argument("--batched-inference", action="store_true", help="Enable dynamic batching of MCTS neural evaluations across concurrent workers")
     parser.add_argument("--league-play", action="store_true", help="Enable Self-Play League against historical checkpoints")
+    parser.add_argument("--league-daemon", action="store_true", help="Enable periodic SPRT gating and automatic champion promotion/rollback")
+    parser.add_argument("--sprt-max-pairs", type=int, default=24, help="Maximum mirrored pairs per SPRT gate (default: 24)")
+    parser.add_argument("--sprt-interval-epochs", type=int, default=5, help="Epochs between SPRT gating checks when --league-daemon is enabled (default: 5)")
+    parser.add_argument("--curriculum", action="store_true", help="Weight matchup sampling toward low-winrate and under-sampled decks")
     parser.add_argument("--decks", type=str, default=None, help="Lista de decks separados por vírgula (ex: jarl,levia,cindra)")
     parser.add_argument("--matchup-mode", type=str, choices=["cross", "mirror", "mixed"], default="cross", help="Modo de pareamento: cross (todos contra todos), mirror (apenas espelhados) ou mixed")
     args = parser.parse_args()
@@ -944,6 +1118,9 @@ if __name__ == "__main__":
         os.environ["FAB_BATCH_SIZE"] = str(args.batch_size)
     if args.mcts_sims is not None:
         os.environ["FAB_MCTS_SIMS"] = str(args.mcts_sims)
+
+    from config.settings import refresh_settings
+    SETTINGS = refresh_settings()
     
     # Hardware Pre-flight Check
     # (Usamos vram_gb * 1024 para obter vram_mb)
@@ -969,6 +1146,10 @@ if __name__ == "__main__":
         "headless": args.headless,
         "batched_inference": args.batched_inference,
         "league_play": args.league_play,
+        "league_daemon": args.league_daemon,
+        "sprt_max_pairs": args.sprt_max_pairs,
+        "sprt_interval_epochs": args.sprt_interval_epochs,
+        "curriculum": args.curriculum,
     }
     if args.max_epochs is not None:
         custom_cfg["max_epochs"] = args.max_epochs

@@ -21,16 +21,7 @@ METADATA_FILE = os.path.join(DATA_DIR, "equipment_metadata.json")
 
 _METADATA_CACHE: Optional[Dict[str, Any]] = None
 
-import contextlib
-@contextlib.contextmanager
-def file_lock(path, timeout=5.0):
-    try:
-        from filelock import FileLock
-        lock = FileLock(f"{path}.lock", timeout=timeout)
-        with lock:
-            yield
-    except ImportError:
-        yield
+from ai.experience_collector import file_lock
 
 def load_equipment_metadata() -> Dict[str, Any]:
     """Carrega os metadados mecânicos dos equipamentos com cache em memória."""

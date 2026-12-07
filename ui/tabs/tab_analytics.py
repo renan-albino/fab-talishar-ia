@@ -5,6 +5,9 @@ Exibe o leaderboard de ELO por deck e herói, panorama global projetado vs parti
 ranqueadas estritas, histórico de rating ao longo do tempo, e controles de sincronização e reset.
 """
 
+import json
+import re
+from collections import Counter
 import pandas as pd
 import streamlit as st
 from stats_manager import (
@@ -29,6 +32,14 @@ def render_stats_leaderboard():
 
     with get_connection() as conn:
         df_dstats = pd.read_sql_query("SELECT * FROM hero_elo ORDER BY elo DESC", conn)
+        cur = conn.cursor()
+        cur.execute(
+            "SELECT COUNT(*) AS m, SUM(CASE WHEN winner LIKE '👤%' THEN 1 ELSE 0 END) AS w "
+            "FROM match_history WHERE p1_deck LIKE '👤 Humano%' AND winner NOT LIKE 'Anulada%'"
+        )
+        h_row = cur.fetchone()
+        h_m = int(h_row["m"] or 0) if h_row else 0
+        h_w = int(h_row["w"] or 0) if h_row else 0
 
     if not df_dstats.empty:
         col_hdr1, col_hdr2 = st.columns([2, 1])
@@ -121,10 +132,13 @@ def render_stats_leaderboard():
     col_m1.metric("Partidas Totais (Motor)", f"{total_training_games:,}", "Treino / Auto-Play")
     col_m2.metric("Partidas Ranqueadas (ELO)", f"{tot_m:,}", "Telemetria Estrita")
 
-    human_info = df_dstats[df_dstats["deck_name"] == "👤 Humano (Você)"].iloc[0] if not df_dstats.empty and "👤 Humano (Você)" in df_dstats["deck_name"].values else None
-    h_m = human_info["matches"] if human_info is not None else 0
-    h_w = human_info["wins"] if human_info is not None else 0
-    h_elo = human_info["elo"] if human_info is not None else 1200
+    h_elo = 1200
+    if not df_dstats.empty:
+        h_mask = df_dstats["deck_name"].apply(lambda d: "Humano" in str(d) or bool(re.search(r"\([^)]+\)$", str(d))))
+        h_df = df_dstats[h_mask]
+        if not h_df.empty:
+            tot_hm = h_df["matches"].sum()
+            h_elo = int(round((h_df["elo"] * h_df["matches"]).sum() / tot_hm)) if tot_hm > 0 else int(round(h_df["elo"].mean()))
     h_wr = (h_w / h_m * 100) if h_m > 0 else 0.0
 
     col_m3.metric("👤 Seu ELO (Humano)", h_elo, f"{h_wr:.1f}% WR ({h_m} jogos)")
@@ -159,6 +173,59 @@ def render_stats_leaderboard():
             st.line_chart(df_elo)
         else:
             st.info("ℹ️ A curva de evolução de ELO será desenhada conforme novas partidas ranqueadas forem disputadas (iniciando em 1200).")
+
+    # ── Fidelidade do Simulador (Shadow Mode) ──
+    try:
+        with get_connection() as conn:
+            cur = conn.cursor()
+            cur.execute("SELECT card_id, diffs_json, confounded FROM shadow_steps")
+            s_rows = cur.fetchall()
+        total_steps = len(s_rows)
+        if total_steps > 0:
+            st.divider()
+            st.markdown("#### 🪞 Fidelidade do Simulador (Shadow Mode)")
+            confounded_steps = 0
+            exact_clean = 0
+            card_diffs: Counter = Counter()
+            key_diffs: Counter = Counter()
+            for r in s_rows:
+                conf = int(r["confounded"] or 0)
+                if conf == 1:
+                    confounded_steps += 1
+                    continue
+                raw = r["diffs_json"] or "{}"
+                if raw == "{}":
+                    exact_clean += 1
+                else:
+                    try:
+                        d_obj = json.loads(raw)
+                        if isinstance(d_obj, dict) and d_obj:
+                            card_diffs[str(r["card_id"] or "unknown")] += 1
+                            for k in d_obj.keys():
+                                key_diffs[k] += 1
+                        else:
+                            exact_clean += 1
+                    except Exception:
+                        pass
+            clean_steps = total_steps - confounded_steps
+            exact_pct = (exact_clean / clean_steps * 100.0) if clean_steps > 0 else 100.0
+            conf_pct = (confounded_steps / total_steps * 100.0) if total_steps > 0 else 0.0
+
+            sc1, sc2, sc3 = st.columns(3)
+            sc1.metric("Passos Avaliados", f"{total_steps:,}", f"{clean_steps:,} limpos")
+            sc2.metric("Fidelidade Exata (Limpos)", f"{exact_pct:.1f}%")
+            sc3.metric("Ticks Confundidos", f"{conf_pct:.1f}%", f"{confounded_steps:,} passos")
+
+            if card_diffs or key_diffs:
+                dc1, dc2 = st.columns(2)
+                with dc1:
+                    if card_diffs:
+                        st.caption("**Top Cartas Divergentes:** " + ", ".join(f"`{c}` ({n})" for c, n in card_diffs.most_common(5)))
+                with dc2:
+                    if key_diffs:
+                        st.caption("**Top Chaves de Diff:** " + ", ".join(f"`{k}` ({n})" for k, n in key_diffs.most_common(5)))
+    except Exception:
+        pass
 
 
 def render_tab_analytics():

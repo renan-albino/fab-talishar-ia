@@ -40,8 +40,11 @@ BACKEND_MAPPINGS = [
     ("APIs/AppendGameLog.php", "APIs/AppendGameLog.php"),
     ("APIs/JoinGame.php", "APIs/JoinGame.php"),
     ("APIs/CreateGame.php", "APIs/CreateGame.php"),
+    ("APIs/GetGameList.php", "APIs/GetGameList.php"),
     ("AI/CombatDummy.php", "AI/CombatDummy.php"),
     ("Libraries/CacheLibraries.php", "Libraries/CacheLibraries.php"),
+    ("Libraries/SHMOPLibraries.php", "Libraries/SHMOPLibraries.php"),
+    ("Libraries/GameListScan.php", "Libraries/GameListScan.php"),
     ("ProcessInput.php", "ProcessInput.php"),
 ]
 

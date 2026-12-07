@@ -68,14 +68,23 @@ def get_total_training_games() -> int:
 
 @st.cache_data(ttl=3)
 def get_replay_buffer_sample_count() -> int:
-    """Lê diretamente o número real de amostras gravadas no replay_buffer.npz sem instanciar a rede."""
-    buffer_file = os.path.join("data", "replay_buffer.npz")
+    """Lê diretamente o número real de amostras gravadas no replay_buffer.npz lendo apenas o cabeçalho .npy."""
+    buffer_file = os.environ.get("FAB_REPLAY_BUFFER_PATH") or os.path.join("data", "replay_buffer.npz")
     if os.path.exists(buffer_file):
         try:
-            import numpy as np
-            with np.load(buffer_file) as data:
-                if "states" in data.files:
-                    return int(len(data["states"]))
+            import zipfile
+            from numpy.lib import format as np_format
+            with zipfile.ZipFile(buffer_file, "r") as zf:
+                if "states.npy" in zf.namelist():
+                    with zf.open("states.npy") as fp:
+                        version = np_format.read_magic(fp)
+                        if version == (1, 0):
+                            shape, _, _ = np_format.read_array_header_1_0(fp)
+                        elif version == (2, 0):
+                            shape, _, _ = np_format.read_array_header_2_0(fp)
+                        else:
+                            shape, _, _ = np_format._read_array_header(fp, version)
+                        return int(shape[0]) if shape else 0
         except Exception:
             pass
     return 0
@@ -354,25 +363,44 @@ def get_suggested_training_profile(device_str: str, mode: str = "balanced") -> d
                 "description": f"⚖️ {gpu_name_str} (~80% carga) • {safe_workers} workers • Batch 2048 • Capacidade extrema sem travar o desktop.",
             }
 
-def clear_replay_buffer(include_sim2real: bool = True) -> bool:
-    """Remove o arquivo do replay buffer, reseta as métricas e opcionalmente limpa anomalias sim2real."""
-    import os
-    buffer_file = os.path.join("data", "replay_buffer.npz")
+def clear_replay_buffer(include_sim2real: bool = False) -> bool:
+    """Remove o arquivo do replay buffer, trajetórias pendentes, locks e reseta métricas."""
+    import glob
+    buffer_file = os.environ.get("FAB_REPLAY_BUFFER_PATH") or os.path.join("data", "replay_buffer.npz")
     metrics_file = os.path.join("data", "training_metrics.json")
     sim2real_log = os.path.join("logs", "sim2real_anomalies.jsonl")
     success = True
-    
-    if os.path.exists(buffer_file):
-        try:
-            os.remove(buffer_file)
-        except Exception:
-            success = False
-            
-    if os.path.exists(metrics_file):
-        try:
-            os.remove(metrics_file)
-        except Exception:
-            success = False
+
+    try:
+        import ai.experience_collector as _ec
+        if hasattr(_ec, "reset_global_buffer"):
+            _ec.reset_global_buffer()
+        else:
+            _ec._GLOBAL_BUFFER = None
+    except Exception:
+        pass
+
+    for target in (buffer_file, metrics_file):
+        if os.path.exists(target):
+            try:
+                os.remove(target)
+            except Exception:
+                success = False
+
+    for pattern in (
+        os.path.join("data", "trajectories", "*.npz"),
+        os.path.join("data", "trajectories", "*.tmp.npz"),
+        os.path.join("data", "trajectories", "*.lock"),
+        os.path.join("data", "*.tmp.npz"),
+        os.path.join("data", "*.lock"),
+        f"{buffer_file}.tmp.npz",
+        f"{buffer_file}.lock",
+    ):
+        for fpath in glob.glob(pattern):
+            try:
+                os.remove(fpath)
+            except Exception:
+                pass
 
     if include_sim2real:
         if os.path.exists(sim2real_log):
@@ -385,7 +413,7 @@ def clear_replay_buffer(include_sim2real: bool = True) -> bool:
             clear_sim2real_anomalies()
         except Exception:
             pass
-            
+
     # Reset in-memory stats
     orch = get_orchestrator()
     orch.stats["total_games"] = 0
@@ -399,5 +427,11 @@ def clear_replay_buffer(include_sim2real: bool = True) -> bool:
     orch.stats["value_mean"] = 0.0
     orch.stats["active_matchup"] = "none"
     orch.stats["last_summary"] = "Buffer e métricas resetados."
-    
+
+    for fn in (get_replay_buffer_sample_count, get_total_training_games):
+        try:
+            fn.clear()
+        except Exception:
+            pass
+
     return success

@@ -12,6 +12,7 @@ def _record_phase_trajectory_step(
     candidates: list = None,
     policy_dist=None,
     ismcts_log: dict = None,
+    policy_k=None,
 ) -> float:
     """
     Registra um passo de decisão na trajetória Sim2Real em qualquer fase (M, B, P, A/D/INSTANT, ARS),
@@ -61,28 +62,60 @@ def _record_phase_trajectory_step(
             chosen_act_idx = min(max(0, int(chosen_slot_idx)), k - 1)
 
         pol_dist = np.zeros(32, dtype=np.float32)
-        if policy_dist is None:
-            if k > 0 and len(teacher_probs) >= k:
-                pol_dist[:k] = 0.5 * teacher_probs[:k]
-                pol_dist[min(chosen_act_idx, 31)] += 0.5
+        aligned_pk = None
+        if policy_k is not None and k > 0:
+            pk_raw = np.asarray(policy_k, dtype=np.float32).reshape(-1)
+            if len(pk_raw) > 0:
+                if len(pk_raw) == k:
+                    aligned_pk = pk_raw.copy()
+                elif isinstance(candidates, list) and candidates and len(pk_raw) >= len(candidates):
+                    aligned_pk = np.zeros(k, dtype=np.float32)
+                    for c_i, cand in enumerate(candidates):
+                        c_nm = str(cand.get("name", "") if isinstance(cand, dict) else (cand[2] if isinstance(cand, (list, tuple)) and len(cand) > 2 else "")).lower()
+                        c_sl = int(cand.get("slot_idx", cand.get("idx", -1)) if isinstance(cand, dict) else (cand[0] if isinstance(cand, (list, tuple)) and cand else -1))
+                        t_idx = next(
+                            (a_i for a_i, act in enumerate(decision.legal_actions[:k])
+                             if act.name.lower() == c_nm and int((act.payload or {}).get("slot_idx", (act.payload or {}).get("idx", -1))) == c_sl),
+                            next((a_i for a_i, act in enumerate(decision.legal_actions[:k]) if act.name.lower() == c_nm), None),
+                        )
+                        if t_idx is not None:
+                            aligned_pk[t_idx] += float(pk_raw[c_i])
+                    if len(pk_raw) > len(candidates):
+                        pass_idx = next((a_i for a_i, act in enumerate(decision.legal_actions[:k]) if act.kind == ACT_PASS), None)
+                        if pass_idx is not None:
+                            aligned_pk[pass_idx] += float(pk_raw[len(candidates)])
+                if aligned_pk is not None:
+                    s_pk = float(aligned_pk.sum())
+                    if s_pk > 1e-8:
+                        aligned_pk /= s_pk
+                        pol_dist[:k] = aligned_pk[:k]
+                    else:
+                        aligned_pk = None
+
+        if aligned_pk is None:
+            if policy_dist is None:
+                if k > 0 and len(teacher_probs) >= k:
+                    pol_dist[:k] = 0.5 * teacher_probs[:k]
+                    pol_dist[min(chosen_act_idx, 31)] += 0.5
+                else:
+                    m_idx = min(max(0, int(chosen_slot_idx if chosen_mode == 27 else chosen_mode)), 31)
+                    pol_dist[m_idx] = 1.0
             else:
-                m_idx = min(max(0, int(chosen_slot_idx if chosen_mode == 27 else chosen_mode)), 31)
-                pol_dist[m_idx] = 1.0
-        else:
-            raw = np.asarray(policy_dist, dtype=np.float32).reshape(-1)
-            pol_dist[:min(32, len(raw))] = raw[:32]
-            if k > 1 and np.count_nonzero(pol_dist > 1e-6) <= 1 and len(teacher_probs) >= k:
-                pol_dist[:k] = 0.5 * pol_dist[:k] + 0.5 * teacher_probs[:k]
-            s = float(pol_dist.sum())
-            if s > 1e-8:
-                pol_dist /= s
-            elif k > 0 and len(teacher_probs) >= k:
-                pol_dist[:k] = 0.5 * teacher_probs[:k]
-                pol_dist[min(chosen_act_idx, 31)] += 0.5
+                raw = np.asarray(policy_dist, dtype=np.float32).reshape(-1)
+                pol_dist[:min(32, len(raw))] = raw[:32]
+                if k > 1 and np.count_nonzero(pol_dist > 1e-6) <= 1 and len(teacher_probs) >= k:
+                    pol_dist[:k] = 0.5 * pol_dist[:k] + 0.5 * teacher_probs[:k]
+                s = float(pol_dist.sum())
+                if s > 1e-8:
+                    pol_dist /= s
+                elif k > 0 and len(teacher_probs) >= k:
+                    pol_dist[:k] = 0.5 * teacher_probs[:k]
+                    pol_dist[min(chosen_act_idx, 31)] += 0.5
+            aligned_pk = pol_dist[:k].copy()
 
         if hasattr(client, "trajectory") and isinstance(getattr(client, "trajectory", None), list):
             from ai.experience_collector import Sim2RealStep
-            client.trajectory.append(Sim2RealStep((state_vec, pol_dist, getattr(client, "player_id", 1), board_eval), decision=decision, policy_k=pol_dist[:k].copy()))
+            client.trajectory.append(Sim2RealStep((state_vec, pol_dist, getattr(client, "player_id", 1), board_eval), decision=decision, policy_k=aligned_pk))
 
         if hasattr(client, "decision_audit_log") and isinstance(getattr(client, "decision_audit_log", None), list):
             turn_num = int(state.get("turnNo", state.get("currentTurn", state.get("turn", 1))) or 1)
@@ -220,6 +253,7 @@ def handle_pitch_phase(client, state: dict, turn_phase: str, prompt_buttons: lis
             candidates=getattr(client.policy_engine, "last_pitch_candidates", None),
             policy_dist=getattr(client.policy_engine, "last_pitch_policy_dist", None),
             ismcts_log=getattr(client.policy_engine, "last_pitch_ismcts_log", None),
+            policy_k=getattr(client.policy_engine, "last_pitch_policy_k", None),
         )
         client.log(f"[AÇÃO JOGADOR {client.player_id}] Pitch Tático -> {p_name} (Index: {p_idx})")
         client.send_action(mode=p_mode, card_id=p_id, button_input=p_name)
@@ -308,6 +342,7 @@ def handle_block_phase(client, state: dict, turn_num: int, prompt_buttons: list)
             candidates=getattr(client.policy_engine, "last_defense_candidates", None),
             policy_dist=getattr(client.policy_engine, "last_defense_policy_dist", None),
             ismcts_log=getattr(client.policy_engine, "last_defense_ismcts_log", None),
+            policy_k=getattr(client.policy_engine, "last_defense_policy_k", None),
         )
         chat_msg = f"<b>[Turno {turn_num}] 🛡️ Bloqueio Tático</b> -> <b>{b_name}</b> (Defesa Otimizada)"
         client.send_chat_log(chat_msg, highlight=True, bg_color="#1e1b4b", text_color="#c084fc")
@@ -334,8 +369,9 @@ def handle_block_phase(client, state: dict, turn_num: int, prompt_buttons: list)
         chosen_mode=pass_mode,
         chosen_slot_idx=0,
         candidates=getattr(client.policy_engine, "last_defense_candidates", None),
-        policy_dist=getattr(client.policy_engine, "last_defense_policy_dist", None),
+        policy_dist=None,
         ismcts_log=getattr(client.policy_engine, "last_defense_ismcts_log", None),
+        policy_k=None,
     )
     if pass_btn:
         client.log(f"[AÇÃO JOGADOR {client.player_id}] Passou Bloqueio ({pass_btn.get('caption', 'Pass')})")
@@ -407,6 +443,8 @@ def handle_reaction_phase(client, state: dict, turn_num: int, turn_phase: str, p
                         hand_defended = True
                         break
 
+    reaction_candidates = []
+
     # 6a. Reações / Instantâneos via Mão
     for idx, c in enumerate(hand):
         c_action = c.get("action", 0)
@@ -467,23 +505,18 @@ def handle_reaction_phase(client, state: dict, turn_num: int, turn_phase: str, p
                 c_id = c.get("actionDataOverride", str(idx))
                 if c_action == 27:
                     c_id = str(idx)
-                client.last_attempted_play = c_name
-                client.reaction_attempts[c_name] = attempts + 1
-                _record_phase_trajectory_step(
-                    client,
-                    state,
-                    phase=turn_phase,
-                    chosen_name=c_name,
-                    chosen_mode=c_action,
-                    chosen_slot_idx=idx,
-                    candidates=[{"type": "reaction", "slot_idx": idx, "idx": idx, "name": c_name, "card_id": str(c_id), "mode": c_action, "score": 10.0}],
-                )
-                chat_msg = f"<b>[Turno {turn_num}] ⚡ Reação Tática</b> -> <b>{c_name}</b> (Modo {c_action})"
-                client.send_chat_log(chat_msg, highlight=True, bg_color="#14532d", text_color="#4ade80")
-                client.log(f"[AÇÃO JOGADOR {client.player_id}] Jogou Reação/Instant (Mão) -> {c_name}")
-                client.send_action(mode=c_action, card_id=c_id, button_input=c_name)
-                time.sleep(0.002)
-                return True
+                reaction_candidates.append({
+                    "type": "reaction",
+                    "slot_idx": idx,
+                    "idx": idx,
+                    "name": c_name,
+                    "card_id": str(c_id),
+                    "mode": c_action,
+                    "score": 10.0,
+                    "_attempts": attempts,
+                    "_chat": f"<b>[Turno {turn_num}] ⚡ Reação Tática</b> -> <b>{c_name}</b> (Modo {c_action})",
+                    "_log": f"[AÇÃO JOGADOR {client.player_id}] Jogou Reação/Instant (Mão) -> {c_name}",
+                })
 
     # 6b. Reações / Instantâneos via Arsenal (CR 7.4.2d, CR 7.5b)
     # Cartas de Defense Reaction e Instant no Arsenal podem ser jogadas legalmente, inclusive sob Dominate!
@@ -548,23 +581,18 @@ def handle_reaction_phase(client, state: dict, turn_num: int, turn_phase: str, p
             c_id = c.get("actionDataOverride") or str(c.get("uniqueID", ars_idx))
             if effective_action == 5:
                 c_id = c.get("actionDataOverride") or str(ars_idx)
-            client.last_attempted_play = c_name
-            client.reaction_attempts[c_name] = attempts + 1
-            _record_phase_trajectory_step(
-                client,
-                state,
-                phase=turn_phase,
-                chosen_name=c_name,
-                chosen_mode=effective_action,
-                chosen_slot_idx=ars_idx,
-                candidates=[{"type": "arsenal_reaction", "slot_idx": ars_idx, "idx": ars_idx, "name": c_name, "card_id": str(c_id), "mode": effective_action, "score": 10.0}],
-            )
-            chat_msg = f"<b>[Turno {turn_num}] ⚡ Reação de Arsenal</b> -> <b>{c_name}</b> (Modo {effective_action})"
-            client.send_chat_log(chat_msg, highlight=True, bg_color="#14532d", text_color="#4ade80")
-            client.log(f"[AÇÃO JOGADOR {client.player_id}] Jogou Reação/Instant (Arsenal) -> {c_name} (ID: {c_id}, Modo: {effective_action})")
-            client.send_action(mode=effective_action, card_id=str(c_id), button_input=c_name)
-            time.sleep(0.002)
-            return True
+            reaction_candidates.append({
+                "type": "arsenal_reaction",
+                "slot_idx": ars_idx,
+                "idx": ars_idx,
+                "name": c_name,
+                "card_id": str(c_id),
+                "mode": effective_action,
+                "score": 10.0,
+                "_attempts": attempts,
+                "_chat": f"<b>[Turno {turn_num}] ⚡ Reação de Arsenal</b> -> <b>{c_name}</b> (Modo {effective_action})",
+                "_log": f"[AÇÃO JOGADOR {client.player_id}] Jogou Reação/Instant (Arsenal) -> {c_name} (ID: {c_id}, Modo: {effective_action})",
+            })
 
     # 6c. Reações / Instantâneos via Equipamentos (Snapdragon Scalers, Boots of Omniward, etc.)
     equip = state.get("playerEquipment", [])
@@ -679,23 +707,38 @@ def handle_reaction_phase(client, state: dict, turn_num: int, turn_phase: str, p
             floating_res, total_res = client.policy_engine.calculate_available_resources(state)
             if total_res >= eq_cost:
                 eq_id = eq.get("actionDataOverride", str(eq_idx))
-                client.last_attempted_play = eq_name
-                client.reaction_attempts[eq_name] = attempts + 1
-                _record_phase_trajectory_step(
-                    client,
-                    state,
-                    phase=turn_phase,
-                    chosen_name=eq_name,
-                    chosen_mode=eq_action,
-                    chosen_slot_idx=eq_idx,
-                    candidates=[{"type": "equipment_ability", "slot_idx": eq_idx, "idx": eq_idx, "name": eq_name, "card_id": str(eq_id), "mode": eq_action, "score": float(eq_score)}],
-                )
-                chat_msg = f"<b>[Turno {turn_num}] ⚡ Reação de Equipamento</b> -> <b>{eq_name}</b> (Modo {eq_action})"
-                client.send_chat_log(chat_msg, highlight=True, bg_color="#14532d", text_color="#4ade80")
-                client.log(f"[AÇÃO JOGADOR {client.player_id}] Ativou Reação/Instant (Equipamento) -> {eq_name} (ID: {eq_id}, Custo: {eq_cost})")
-                client.send_action(mode=eq_action, card_id=str(eq_id), button_input=eq_name)
-                time.sleep(0.002)
-                return True
+                reaction_candidates.append({
+                    "type": "equipment_ability",
+                    "slot_idx": eq_idx,
+                    "idx": eq_idx,
+                    "name": eq_name,
+                    "card_id": str(eq_id),
+                    "mode": eq_action,
+                    "score": float(eq_score),
+                    "_attempts": attempts,
+                    "_chat": f"<b>[Turno {turn_num}] ⚡ Reação de Equipamento</b> -> <b>{eq_name}</b> (Modo {eq_action})",
+                    "_log": f"[AÇÃO JOGADOR {client.player_id}] Ativou Reação/Instant (Equipamento) -> {eq_name} (ID: {eq_id}, Custo: {eq_cost})",
+                })
+
+    if reaction_candidates:
+        chosen = reaction_candidates[0]
+        client.last_attempted_play = chosen["name"]
+        client.reaction_attempts[chosen["name"]] = chosen["_attempts"] + 1
+        public_cands = [{k: v for k, v in rc.items() if not k.startswith("_")} for rc in reaction_candidates]
+        _record_phase_trajectory_step(
+            client,
+            state,
+            phase=turn_phase,
+            chosen_name=chosen["name"],
+            chosen_mode=chosen["mode"],
+            chosen_slot_idx=chosen["slot_idx"],
+            candidates=public_cands,
+        )
+        client.send_chat_log(chosen["_chat"], highlight=True, bg_color="#14532d", text_color="#4ade80")
+        client.log(chosen["_log"])
+        client.send_action(mode=chosen["mode"], card_id=chosen["card_id"], button_input=chosen["name"])
+        time.sleep(0.002)
+        return True
 
     pass_btn = None
     for b in (prompt_buttons or []):
@@ -731,6 +774,7 @@ def handle_arsenal_phase(client, state: dict, turn_num: int) -> bool:
             chosen_slot_idx=int(getattr(client.policy_engine, "last_arsenal_chosen_slot_idx", 0) or 0),
             candidates=getattr(client.policy_engine, "last_arsenal_candidates", None),
             policy_dist=getattr(client.policy_engine, "last_arsenal_policy_dist", None),
+            policy_k=getattr(client.policy_engine, "last_arsenal_policy_k", None),
         )
         chat_msg = f"<b>[Turno {turn_num}] 📥 Arsenal Estratégico</b> -> <b>{c_name}</b>"
         client.send_chat_log(chat_msg, highlight=True, bg_color="#312e81", text_color="#818cf8")
@@ -813,6 +857,7 @@ def handle_main_action_phase(client, state: dict, turn_num: int, turn_phase: str
                     candidates=getattr(client.policy_engine, "last_attack_candidates", None) or [best_attack],
                     policy_dist=best_attack.get("_policy_dist", None),
                     ismcts_log=ismcts_log,
+                    policy_k=best_attack.get("_policy_k"),
                 )
 
                 raw_type = str(best_attack.get("type", "ação")).lower()

@@ -73,13 +73,20 @@ def test_ismcts_memoization_forward_count():
 
     forward_count = 0
     orig_forward = model.forward
+    orig_obs_vals = model.predict_observation_values
 
     def counting_forward(*args, **kwargs):
         nonlocal forward_count
         forward_count += 1
         return orig_forward(*args, **kwargs)
 
+    def counting_obs_vals(*args, **kwargs):
+        nonlocal forward_count
+        forward_count += 1
+        return orig_obs_vals(*args, **kwargs)
+
     model.forward = counting_forward
+    model.predict_observation_values = counting_obs_vals
 
     engine = ISMCTSEngine(
         model=model,

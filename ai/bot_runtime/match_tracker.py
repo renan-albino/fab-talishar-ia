@@ -170,8 +170,43 @@ def finalize_match(client, state: dict, turn: int, my_h: int, opp_h: int, is_sta
     if is_invalid_match and hasattr(client, "trajectory") and isinstance(client.trajectory, list):
         client.trajectory.clear()
 
+    if not is_invalid_match and (
+        (hasattr(client, "trajectory") and client.trajectory)
+        or getattr(client, "decision_audit_log", None)
+        or getattr(client, "human_audit_log", None)
+    ):
+        try:
+            from ai.blunder_reviewer import generate_tactical_coaching_report
+            bot_report = generate_tactical_coaching_report(
+                getattr(client, "trajectory", []) or [],
+                ismcts_logs=getattr(client, "decision_audit_log", []),
+                bot_player_id=client.player_id,
+            )
+            human_report = []
+            if getattr(client, "human_audit_log", None):
+                human_report = generate_tactical_coaching_report(
+                    getattr(client, "human_trajectory", []) or [],
+                    ismcts_logs=getattr(client, "human_audit_log", []),
+                    bot_player_id=1 if client.player_id == 2 else 2,
+                )
+            logs_dir_c = get_logs_dir()
+            os.makedirs(logs_dir_c, exist_ok=True)
+            coaching_path = os.path.join(logs_dir_c, f"{client.room_id}_coaching.json")
+            tmp_coaching = f"{coaching_path}.tmp"
+            with open(tmp_coaching, "w", encoding="utf-8") as cf:
+                json.dump(
+                    {"room_id": str(client.room_id), "bot_report": bot_report, "human_report": human_report},
+                    cf,
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            os.replace(tmp_coaching, coaching_path)
+        except Exception as e:
+            client.log(f"[ERRO COACHING] {e}")
+
     if not is_invalid_match and hasattr(client, "trajectory") and client.trajectory:
         try:
+            import inspect
             from ai.experience_collector import get_global_buffer, save_trajectory_file
             from ai.blunder_reviewer import review_trajectory_for_blunders
             weights, b_stats = review_trajectory_for_blunders(
@@ -202,14 +237,16 @@ def finalize_match(client, state: dict, turn: int, my_h: int, opp_h: int, is_sta
                     f"{b_stats.get('inaccuracies', 0)} imprecisões, {b_stats.get('brilliants', 0)} viradas. "
                     f"Peso médio amostral: {b_stats.get('avg_weight', 1.0):.2f}"
                 )
-            save_trajectory_file(
-                client.trajectory,
+            save_kwargs = dict(
                 winner_player_id=winner_id,
                 weights=weights,
                 room_id=str(client.room_id),
                 player_id=client.player_id,
                 epoch_ratio=getattr(client, "epoch_ratio", 0.0),
             )
+            if "hero_id" in inspect.signature(save_trajectory_file).parameters:
+                save_kwargs["hero_id"] = getattr(client, "hero_name", "")
+            save_trajectory_file(client.trajectory, **save_kwargs)
 
             if is_vs_human:
                 from ai.training.assimilation import trigger_human_match_assimilation

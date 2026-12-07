@@ -28,6 +28,55 @@ def safe_str(val, default=""):
     except (ValueError, TypeError):
         return default
 
+
+def _normalize_talishar_state(state: dict) -> dict:
+    """Normaliza chaves divergentes do JSON do Talishar antes do pipeline de decisão."""
+    if not isinstance(state, dict):
+        return state
+    tp_raw = state.get("turnPhase", "M")
+    if isinstance(tp_raw, dict):
+        state["turnPhaseCaption"] = tp_raw.get("caption", "")
+        state["turnPhase"] = str(tp_raw.get("turnPhase", "M"))
+
+    opp_hand = state.get("opponentHand")
+    if isinstance(opp_hand, list):
+        ohc = state.get("opponentHandCount")
+        if ohc is None or (ohc == 0 and len(opp_hand) > 0):
+            state["opponentHandCount"] = len(opp_hand)
+
+    if "playerResources" not in state and "playerPitchCount" in state:
+        state["playerResources"] = [safe_int(state.get("playerPitchCount"), 0), 0]
+
+    if "playerArse" in state and "playerArsenal" not in state:
+        state["playerArsenal"] = state.get("playerArse")
+    if "opponentArse" in state:
+        if "theirArse" not in state:
+            state["theirArse"] = state.get("opponentArse")
+        if "opponentArsenal" not in state:
+            state["opponentArsenal"] = state.get("opponentArse")
+    if "theirArse" in state and "theirArsenal" not in state:
+        state["theirArsenal"] = state.get("theirArse")
+    if "theirArsenal" in state and "opponentArsenal" not in state:
+        state["opponentArsenal"] = state.get("theirArsenal")
+
+    for src, dst in (
+        ("theirItems", "opponentItems"),
+        ("theirAuras", "opponentAuras"),
+        ("theirPermanents", "opponentPermanents"),
+        ("theirEquipment", "opponentEquipment"),
+        ("theirAllies", "opponentAllies"),
+    ):
+        if src in state and dst not in state:
+            state[dst] = state.get(src)
+
+    for eq_key, hero_key in (("playerEquipment", "playerHero"), ("opponentEquipment", "opponentHero")):
+        if not state.get(hero_key):
+            eq_list = state.get(eq_key)
+            if isinstance(eq_list, list) and eq_list and isinstance(eq_list[0], dict):
+                if str(eq_list[0].get("type", "")).upper() == "C":
+                    state[hero_key] = eq_list[0]
+    return state
+
 TALISHAR_API_URL = DEFAULT_BACKEND_URL
 
 class FabBotClient:
@@ -69,13 +118,17 @@ class FabBotClient:
         self.deck_format = "blitz"
         self.opponent_tracker = OpponentTracker()
         self.policy_engine = PolicyEngine(
-            model_path="data/model_latest.pt" if os.path.exists("data/model_latest.pt") else None,
+            model_path=None,
             num_mcts_sims=self.mcts_sims,
             use_gpu=self.use_gpu,
             ismcts_concurrency=self.ismcts_concurrency,
         )
         self.metrics = {"health": 20, "opp_health": 20, "card_advantage": 0, "status": "Iniciando", "phase": "pre-game"}
         self.trajectory = []
+        self.decision_audit_log = []
+        self.human_trajectory = []
+        self.human_audit_log = []
+        self._prev_tick_state = None
         self.attacks_made = 0
         self.damage_dealt = 0
         self.damage_taken = 0
@@ -468,14 +521,16 @@ class FabBotClient:
             }
             self.save_metrics_throttled(force=True)
 
-            from ai.policy_engine import PolicyEngine
-            import os
-            # Initialise PolicyEngine with correct parameters (use_gpu flag, no 'device' arg)
-            self.policy_engine = PolicyEngine(
-                hero_name=hero,
-                model_path="data/model_latest.pt" if os.path.exists("data/model_latest.pt") else None,
-                use_gpu=self.use_gpu
-            )
+            if getattr(self, "policy_engine", None) is not None and hasattr(self.policy_engine, "update_room_id"):
+                self.policy_engine.update_room_id(str(self.room_id), hero)
+            else:
+                self.policy_engine = PolicyEngine(
+                    hero_name=hero,
+                    model_path=None,
+                    num_mcts_sims=getattr(self, "mcts_sims", 25),
+                    use_gpu=getattr(self, "use_gpu", False),
+                    ismcts_concurrency=getattr(self, "ismcts_concurrency", "threads"),
+                )
             self.log(f"[LOBBY] AI Policy Engine inicializado para {hero}.")
         return success
 
@@ -539,44 +594,172 @@ class FabBotClient:
         extra_str = f" | {', '.join(extras)}" if extras else ""
         return f"{card_name} [Poder: {pow_val} | Bloqueio: {def_val}{extra_str}]"
 
+    def _observe_human_move(self, prev_state: dict, curr_state: dict):
+        """Observador leve por diff de ticks HTTP para auditar jogadas do humano sem impactar latência."""
+        try:
+            human_pid = 1 if self.player_id == 2 else 2
+            prev_chain = prev_state.get("activeChainLink") if isinstance(prev_state.get("activeChainLink"), dict) else {}
+            curr_chain = curr_state.get("activeChainLink") if isinstance(curr_state.get("activeChainLink"), dict) else {}
+
+            played_card = None
+            phase = str(prev_state.get("turnPhase", "M") or "M")
+
+            # 1. Novo ataque na combat chain no turno do humano
+            curr_atk = curr_chain.get("attackingCard")
+            prev_atk = prev_chain.get("attackingCard")
+            if str(curr_state.get("turnPlayer", "")) == str(human_pid) and isinstance(curr_atk, dict) and curr_atk.get("cardNumber"):
+                curr_uid = curr_atk.get("uniqueID", curr_atk.get("cardNumber"))
+                prev_uid = prev_atk.get("uniqueID", prev_atk.get("cardNumber")) if isinstance(prev_atk, dict) else None
+                if curr_uid != prev_uid:
+                    played_card = curr_atk
+                    phase = "M"
+
+            # 2. Novo bloqueio ou reação adicionada pelo humano
+            if played_card is None:
+                prev_r = prev_chain.get("reactions") if isinstance(prev_chain.get("reactions"), list) else []
+                curr_r = curr_chain.get("reactions") if isinstance(curr_chain.get("reactions"), list) else []
+                if len(curr_r) > len(prev_r) and isinstance(curr_r[-1], dict):
+                    if str(curr_r[-1].get("controller", human_pid)) == str(human_pid):
+                        played_card = curr_r[-1]
+                        phase = str(prev_state.get("turnPhase", "B") or "B")
+
+            # 3. Crescimento do pitch do oponente (humano)
+            if played_card is None:
+                prev_p = prev_state.get("opponentPitch") if isinstance(prev_state.get("opponentPitch"), list) else []
+                curr_p = curr_state.get("opponentPitch") if isinstance(curr_state.get("opponentPitch"), list) else []
+                if len(curr_p) > len(prev_p) and isinstance(curr_p[-1], dict):
+                    played_card = curr_p[-1]
+                    phase = "P"
+
+            # 4. Equipamento do humano quebrado/ativado
+            if played_card is None:
+                prev_eq = prev_state.get("opponentEquipment") if isinstance(prev_state.get("opponentEquipment"), list) else []
+                curr_eq = curr_state.get("opponentEquipment") if isinstance(curr_state.get("opponentEquipment"), list) else []
+                for pe, ce in zip(prev_eq, curr_eq):
+                    if isinstance(pe, dict) and isinstance(ce, dict) and ce.get("isBroken") and not pe.get("isBroken"):
+                        played_card = ce
+                        phase = str(prev_state.get("turnPhase", "M") or "M")
+                        break
+
+            if not isinstance(played_card, dict):
+                return
+            played_name = str(played_card.get("cardNumber") or played_card.get("name") or "").strip()
+            if not played_name:
+                return
+
+            # Monta estado invertido (perspectiva do humano antes da jogada)
+            pre_human_state = {
+                "turnNo": prev_state.get("turnNo", prev_state.get("currentTurn", 1)),
+                "turnPhase": phase,
+                "turnPlayer": prev_state.get("turnPlayer", human_pid),
+                "playerID": human_pid,
+                "amIActivePlayer": str(prev_state.get("turnPlayer", "")) == str(human_pid),
+                "playerHealth": prev_state.get("opponentHealth", 20),
+                "opponentHealth": prev_state.get("playerHealth", 20),
+                "playerEquipment": list(prev_state.get("opponentEquipment") or []),
+                "opponentEquipment": list(prev_state.get("playerEquipment") or []),
+                "playerHero": prev_state.get("opponentHero") or prev_state.get("theirHero"),
+                "opponentHero": prev_state.get("playerHero"),
+                "playerArsenal": list(prev_state.get("opponentArsenal") or prev_state.get("theirArsenal") or []),
+                "opponentArsenal": list(prev_state.get("playerArsenal") or []),
+                "playerPitch": list(prev_state.get("opponentPitch") or []),
+                "opponentPitch": list(prev_state.get("playerPitch") or []),
+                "playerDiscard": list(prev_state.get("opponentDiscard") or []),
+                "opponentDiscard": list(prev_state.get("playerDiscard") or []),
+                "playerBanish": list(prev_state.get("opponentBanish") or []),
+                "opponentBanish": list(prev_state.get("playerBanish") or []),
+                "playerDeckCount": prev_state.get("opponentDeckCount", 0),
+                "opponentDeckCount": prev_state.get("playerDeckCount", 0),
+                "activeChainLink": prev_chain,
+                "opponentHand": list(prev_state.get("playerHand") or []),
+                "opponentHandCount": len(prev_state.get("playerHand") or []),
+            }
+
+            from ai.mcts.world_generator import resample_from_infostate
+            from ai.env.decision import build_decision
+            from ai.model import FaBPolicyValueNetwork
+            import numpy as np
+
+            opp_hand_cnt = safe_int(prev_state.get("opponentHandCount"), len(prev_state.get("opponentHand") or []))
+            sampled_world = resample_from_infostate(prev_state)
+            sampled_hand = list(sampled_world.get("opponentHand", ())) if hasattr(sampled_world, "get") else []
+            sim_hand = [dict(played_card, action=27)]
+            skipped_once = False
+            for sc in sampled_hand:
+                if len(sim_hand) >= max(1, opp_hand_cnt):
+                    break
+                sc_name = str(sc.get("cardNumber", sc.get("name", ""))) if isinstance(sc, dict) else str(sc)
+                if not skipped_once and sc_name.lower() == played_name.lower():
+                    skipped_once = True
+                    continue
+                sim_hand.append(dict(sc, action=27) if isinstance(sc, dict) else {"cardNumber": sc_name, "action": 27})
+            pre_human_state["playerHand"] = sim_hand
+
+            decision = build_decision(pre_human_state, phase=phase, player_id=human_pid)
+            model = getattr(getattr(self, "policy_engine", None), "model", None)
+            device = str(getattr(getattr(self, "policy_engine", None), "device", "cpu"))
+            ismcts_log = None
+            pol_dist = np.zeros(32, dtype=np.float32)
+
+            if model is not None and hasattr(model, "evaluate_decision") and decision.legal_actions:
+                probs_k, val = model.evaluate_decision(decision, device=device)
+                k = min(32, len(probs_k))
+                pol_dist[:k] = np.asarray(probs_k[:k], dtype=np.float32)
+                level1 = {}
+                for act, prob in zip(decision.legal_actions, probs_k):
+                    p_val = round(float(prob), 4)
+                    if act.name not in level1 or p_val > level1[act.name]["mean_q"]:
+                        level1[act.name] = {
+                            "mean_q": p_val,
+                            "votes": int(round(p_val * 100)),
+                            "mean_prior": p_val,
+                        }
+                best_idx = int(np.argmax(probs_k))
+                ismcts_log = {
+                    "chosen": decision.legal_actions[best_idx].name,
+                    "root_value": round(float(val), 4),
+                    "level1_summary": level1,
+                }
+
+            board_eval = float(self.evaluate_board_state(pre_human_state))
+            state_vec = FaBPolicyValueNetwork.extract_state_vector(pre_human_state)
+            self.human_trajectory.append((state_vec, pol_dist, human_pid, board_eval))
+            self.human_audit_log.append({
+                "step_index": len(self.human_trajectory) - 1,
+                "turn": safe_int(curr_state.get("turnNo", curr_state.get("currentTurn", 1)), default=1),
+                "phase": phase,
+                "chosen_action": played_name,
+                "board_eval": board_eval,
+                "candidates": [
+                    {
+                        "name": a.name,
+                        "kind": int(a.kind),
+                        "token_idx": int(a.token_idx),
+                        "teacher_score": round(float(a.teacher_score), 3),
+                    }
+                    for a in decision.legal_actions
+                ],
+                "ismcts_log": ismcts_log,
+            })
+        except Exception:
+            pass
+
     def handle_game_tick(self, state: dict):
         if not isinstance(state, dict):
             return
-            
-        tp_raw = state.get("turnPhase", "M")
-        if isinstance(tp_raw, dict):
-            state["turnPhaseCaption"] = tp_raw.get("caption", "")
-            state["turnPhase"] = str(tp_raw.get("turnPhase", "M"))
 
+        _normalize_talishar_state(state)
         try:
             parsed_state = GameState(**state)
             state.update(parsed_state.model_dump())
         except Exception:
             pass
+        _normalize_talishar_state(state)
 
-        opp_hand = state.get("opponentHand")
-        if "opponentHand" in state and "opponentHandCount" not in state:
-            state["opponentHandCount"] = len(opp_hand)
-
-        # Compatibilidade com backend Talishar (playerArse -> playerArsenal, theirArse -> theirArsenal)
-        if "playerArse" in state and "playerArsenal" not in state:
-            state["playerArsenal"] = state.get("playerArse")
-        if "theirArse" in state and "theirArsenal" not in state:
-            state["theirArsenal"] = state.get("theirArse")
-        if "theirArsenal" in state and "opponentArsenal" not in state:
-            state["opponentArsenal"] = state.get("theirArsenal")
-
-        # Normalização de zonas da arena adversária
-        if "theirItems" in state and "opponentItems" not in state:
-            state["opponentItems"] = state.get("theirItems")
-        if "theirAuras" in state and "opponentAuras" not in state:
-            state["opponentAuras"] = state.get("theirAuras")
-        if "theirPermanents" in state and "opponentPermanents" not in state:
-            state["opponentPermanents"] = state.get("theirPermanents")
-        if "theirEquipment" in state and "opponentEquipment" not in state:
-            state["opponentEquipment"] = state.get("theirEquipment")
-        if "theirAllies" in state and "opponentAllies" not in state:
-            state["opponentAllies"] = state.get("theirAllies")
+        is_vs_human = (getattr(self, "name", "") == "AIMaster_Bot" or "Human_vs_Bot" in str(self.room_id))
+        if is_vs_human and getattr(self, "_prev_tick_state", None) is not None:
+            self._observe_human_move(self._prev_tick_state, state)
+        self._prev_tick_state = {k: v for k, v in state.items() if k != "opponent_tracker"}
 
         my_h = safe_int(state.get("playerHealth"), default=40)
         opp_h = safe_int(state.get("opponentHealth"), default=40)
@@ -722,38 +905,15 @@ class FabBotClient:
         if not isinstance(state, dict):
             return False
             
+        _normalize_talishar_state(state)
         try:
             parsed_state = GameState(**state)
             state.update(parsed_state.model_dump())
         except Exception:
             pass
+        _normalize_talishar_state(state)
 
         state["opponent_tracker"] = getattr(self, "opponent_tracker", None)
-
-        # Compatibilidade com backend Talishar (playerArse -> playerArsenal, theirArse -> theirArsenal)
-        if "playerArse" in state and "playerArsenal" not in state:
-            state["playerArsenal"] = state.get("playerArse")
-        if "theirArse" in state and "theirArsenal" not in state:
-            state["theirArsenal"] = state.get("theirArse")
-        if "theirArsenal" in state and "opponentArsenal" not in state:
-            state["opponentArsenal"] = state.get("theirArsenal")
-
-        # Normalização de zonas da arena adversária
-        if "theirItems" in state and "opponentItems" not in state:
-            state["opponentItems"] = state.get("theirItems")
-        if "theirAuras" in state and "opponentAuras" not in state:
-            state["opponentAuras"] = state.get("theirAuras")
-        if "theirPermanents" in state and "opponentPermanents" not in state:
-            state["opponentPermanents"] = state.get("theirPermanents")
-        if "theirEquipment" in state and "opponentEquipment" not in state:
-            state["opponentEquipment"] = state.get("theirEquipment")
-        if "theirAllies" in state and "opponentAllies" not in state:
-            state["opponentAllies"] = state.get("theirAllies")
-
-        tp_raw = state.get("turnPhase", "M")
-        if isinstance(tp_raw, dict):
-            state["turnPhaseCaption"] = tp_raw.get("caption", "")
-            state["turnPhase"] = str(tp_raw.get("turnPhase", "M"))
         turn_phase = str(state.get("turnPhase", "M"))
             
         turn_num = safe_int(state.get("turnNo", state.get("currentTurn", 1)), default=1)

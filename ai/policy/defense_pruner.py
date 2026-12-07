@@ -24,6 +24,7 @@ def select_defense_blocks(engine: Any, state: dict, value_uncertainty: Optional[
     recursos de contra-ataque.
     """
     engine.last_defense_policy_dist = None
+    engine.last_defense_policy_k = None
     engine.last_defense_candidates = []
     engine.last_defense_ismcts_log = None
     hand = state.get("playerHand", [])
@@ -546,6 +547,7 @@ def select_defense_blocks(engine: Any, state: dict, value_uncertainty: Optional[
             "is_action": False, "is_phantasm_popper": False,
         })
 
+    block_candidates.sort(key=lambda x: x["score"], reverse=True)
     engine.last_defense_candidates = list(block_candidates)
     if not block_candidates:
         return []
@@ -582,6 +584,14 @@ def select_defense_blocks(engine: Any, state: dict, value_uncertainty: Optional[
                 for c_i, item in enumerate(block_candidates):
                     prior_prob = float(probs[c_i]) if c_i < len(probs) else 0.0
                     item["score"] += prior_prob * 10.0
+                k = len(block_candidates)
+                pol_k = np.zeros(k, dtype=np.float32)
+                n_p = min(k, len(probs))
+                pol_k[:n_p] = probs[:n_p]
+                sk = float(pol_k.sum())
+                if sk > 1e-8:
+                    pol_k /= sk
+                engine.last_defense_policy_k = pol_k
                 pol_32 = np.zeros(32, dtype=np.float32)
                 pol_32[:min(32, len(probs))] = probs[:32]
                 s = float(pol_32.sum())
@@ -617,14 +627,36 @@ def select_defense_blocks(engine: Any, state: dict, value_uncertainty: Optional[
             state.get("opponentHandCount", state.get("theirHandCount", 0))
         )
         if opp_hand_count > 0:
-            best_idx, ismcts_dist, ismcts_log = engine.ismcts.search_ismcts(
-                state=state,
-                legal_actions=block_candidates,
-                num_simulations=engine.num_mcts_sims,
+            use_single_tree = (
+                getattr(engine, "model", None) is not None
+                and hasattr(engine.model, "evaluate_decision")
+                and hasattr(engine.ismcts, "search_single_tree_ismcts")
             )
+            if use_single_tree:
+                try:
+                    best_idx, ismcts_dist, ismcts_log = engine.ismcts.search_single_tree_ismcts(
+                        state=state,
+                        legal_actions=block_candidates,
+                        num_simulations=engine.num_mcts_sims,
+                    )
+                except Exception:
+                    best_idx, ismcts_dist, ismcts_log = engine.ismcts.search_ismcts(
+                        state=state,
+                        legal_actions=block_candidates,
+                        num_simulations=engine.num_mcts_sims,
+                    )
+            else:
+                best_idx, ismcts_dist, ismcts_log = engine.ismcts.search_ismcts(
+                    state=state,
+                    legal_actions=block_candidates,
+                    num_simulations=engine.num_mcts_sims,
+                )
             engine.last_defense_ismcts_log = ismcts_log
             if ismcts_dist is not None:
                 engine.last_defense_policy_dist = ismcts_dist
+            pk = getattr(engine.ismcts, "last_policy_k", None)
+            if pk is not None and len(pk) == len(block_candidates):
+                engine.last_defense_policy_k = pk
             try:
                 engine.ismcts_logger.log(
                     ismcts_log=ismcts_log,
@@ -636,8 +668,8 @@ def select_defense_blocks(engine: Any, state: dict, value_uncertainty: Optional[
             best_item = block_candidates[best_idx]
             best_item["score"] += 10.0
 
-    # Ordenar melhores cartas defensivas primeiro
-    block_candidates.sort(key=lambda x: x["score"], reverse=True)
+    # Ordenar cópia para seleção gulosa sem reordenar last_defense_candidates / policy_k
+    ordered_blocks = sorted(block_candidates, key=lambda x: x["score"], reverse=True)
 
     chosen_blocks = []
     current_blocked = 0
@@ -667,7 +699,7 @@ def select_defense_blocks(engine: Any, state: dict, value_uncertainty: Optional[
     action_blocks_count = 0
     popped_phantasm = False
 
-    for item in block_candidates:
+    for item in ordered_blocks:
         is_equip = item.get("is_equipment", False)
         is_hand = item.get("is_hand", not is_equip and not item.get("from_arsenal", False))
         is_action = item.get("is_action", False)

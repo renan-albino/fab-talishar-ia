@@ -143,7 +143,7 @@ def generate_tactical_coaching_report(
     report: List[Dict[str, Any]] = []
     for i in range(n_total):
         step_swing = float(step_swings[i]) if i < len(step_swings) else 0.0
-        log_entry = log_by_step.get(i)
+        log_entry = log_by_step.get(i) if i in log_by_step else (logs_list[i] if i < len(logs_list) and n_traj == 0 else None)
 
         turn_num = 1
         phase_str = "M"

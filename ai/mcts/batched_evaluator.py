@@ -53,6 +53,7 @@ class ThreadBatchedEvaluator:
         self._stop_event = threading.Event()
         self._worker_thread: Optional[threading.Thread] = None
         self._lock = threading.Lock()
+        self._infer_lock = threading.Lock()
 
         self.start()
 
@@ -157,7 +158,7 @@ class ThreadBatchedEvaluator:
 
         # Submete requisição e aguarda future
         future: concurrent.futures.Future = concurrent.futures.Future()
-        self._queue.put((batch_arr, future, False))
+        self._queue.put(("flat", batch_arr, future, False))
 
         policy_np, values_np, _ = future.result()
 
@@ -192,7 +193,7 @@ class ThreadBatchedEvaluator:
             return empty_p, empty_v
 
         future: concurrent.futures.Future = concurrent.futures.Future()
-        self._queue.put((x_np, future, return_aux))
+        self._queue.put(("flat", x_np, future, return_aux))
 
         policy_np, values_np, aux_dict = future.result()
 
@@ -203,6 +204,78 @@ class ThreadBatchedEvaluator:
             aux_t = {k: torch.from_numpy(v) for k, v in aux_dict.items()}
             return p_t, v_t, aux_t
         return p_t, v_t
+
+    def evaluate_decision(
+        self,
+        decision: Any,
+        device: Optional[str] = None,
+    ) -> Tuple[np.ndarray, float]:
+        """Avalia Decision via forward_pointer em batch dinâmico e retorna (probs_k, value)."""
+        if not getattr(decision, "legal_actions", ()):
+            return np.zeros(0, dtype=np.float32), 0.0
+        kinds, token_idxs, feats, k = decision.pack_action_tensors(max_k=32)
+        if k <= 0:
+            return np.zeros(0, dtype=np.float32), 0.0
+        obs = decision.obs
+        payload = (
+            np.asarray(obs.token_card_ids),
+            np.asarray(obs.token_zones),
+            np.asarray(obs.token_owners),
+            np.asarray(obs.token_scalars, dtype=np.float32),
+            np.asarray(obs.global_vec, dtype=np.float32),
+            kinds[:k],
+            token_idxs[:k],
+            feats[:k],
+            k,
+        )
+        future: concurrent.futures.Future = concurrent.futures.Future()
+        self._queue.put(("ptr", payload, future, None))
+        return future.result()
+
+    def predict_observation_values(
+        self,
+        states: List[Any],
+        device: Optional[str] = None,
+    ) -> List[float]:
+        """Avalia estados brutos via Observation -> value_head em batch dinâmico."""
+        if not states:
+            return []
+        from ai.env.decision import build_observation
+        obs_list = [build_observation(st) for st in states]
+        payload = (
+            np.stack([np.asarray(o.token_card_ids) for o in obs_list], axis=0),
+            np.stack([np.asarray(o.token_zones) for o in obs_list], axis=0),
+            np.stack([np.asarray(o.token_owners) for o in obs_list], axis=0),
+            np.stack([np.asarray(o.token_scalars, dtype=np.float32) for o in obs_list], axis=0),
+            np.stack([np.asarray(o.global_vec, dtype=np.float32) for o in obs_list], axis=0),
+        )
+        future: concurrent.futures.Future = concurrent.futures.Future()
+        self._queue.put(("obs_val", payload, future, None))
+        return future.result()
+
+    def predict_value_with_uncertainty(
+        self,
+        state_vec: Union[torch.Tensor, np.ndarray],
+        num_samples: int = 8,
+        device: Optional[str] = None,
+    ) -> Tuple[float, float]:
+        """Delega MC Dropout sob lock para não colidir com o worker thread."""
+        if hasattr(self.model, "predict_value_with_uncertainty"):
+            with self._infer_lock:
+                return self.model.predict_value_with_uncertainty(
+                    state_vec, num_samples=num_samples, device=str(self.device)
+                )
+        _, val = self.predict_state(state_vec, device=device)
+        return float(val), 0.0
+
+    @staticmethod
+    def _item_size(item: Tuple[str, Any, concurrent.futures.Future, Any]) -> int:
+        tag, payload = item[0], item[1]
+        if tag == "flat":
+            return int(payload.shape[0])
+        if tag == "obs_val":
+            return int(payload[0].shape[0])
+        return 1
 
     def _batch_loop(self) -> None:
         """Loop central executado na thread de background que agrega e processa batches."""
@@ -216,7 +289,7 @@ class ThreadBatchedEvaluator:
                 break
 
             batch_items = [item]
-            curr_size = item[0].shape[0]
+            curr_size = self._item_size(item)
             deadline = time.perf_counter() + self.batch_timeout_s
 
             # Agrupa requisições subsequentes que já chegaram ou chegam dentro da janela
@@ -229,34 +302,53 @@ class ThreadBatchedEvaluator:
                     if next_item is None:
                         break
                     batch_items.append(next_item)
-                    curr_size += next_item[0].shape[0]
+                    curr_size += self._item_size(next_item)
                 except queue.Empty:
                     break
 
-            try:
-                self._dispatch_batch(batch_items)
-            except Exception as e:
-                logger.error(f"[ThreadBatchedEvaluator] Exceção em _batch_loop: {e}", exc_info=True)
-                for _, fut, _ in batch_items:
-                    if not fut.done():
-                        fut.set_exception(e)
+            flat_items = [it for it in batch_items if it[0] == "flat"]
+            ptr_items = [it for it in batch_items if it[0] == "ptr"]
+            obs_val_items = [it for it in batch_items if it[0] == "obs_val"]
 
-    def _dispatch_batch(self, batch_items: List[Tuple[np.ndarray, concurrent.futures.Future, bool]]) -> None:
+            for group, fn in (
+                (flat_items, self._dispatch_batch),
+                (ptr_items, self._dispatch_ptr_batch),
+                (obs_val_items, self._dispatch_obs_val_batch),
+            ):
+                if not group:
+                    continue
+                try:
+                    fn(group)
+                except Exception as e:
+                    logger.error(f"[ThreadBatchedEvaluator] Exceção em _batch_loop: {e}", exc_info=True)
+                    for _, _, fut, _ in group:
+                        if not fut.done():
+                            fut.set_exception(e)
+
+    def _dispatch_batch(self, batch_items: List[Tuple[str, np.ndarray, concurrent.futures.Future, bool]]) -> None:
         """Executa forward pass conjunto para os items agrupados e distribui os resultados."""
-        sizes = [it[0].shape[0] for it in batch_items]
-        combined_np = np.concatenate([it[0] for it in batch_items], axis=0)
+        sizes = [it[1].shape[0] for it in batch_items]
+        combined_np = np.concatenate([it[1] for it in batch_items], axis=0)
         total_n = combined_np.shape[0]
 
         try:
-            if hasattr(self.model, "eval"):
-                self.model.eval()
+            need_aux = any(it[3] for it in batch_items)
+            with self._infer_lock:
+                if hasattr(self.model, "eval"):
+                    self.model.eval()
+                with torch.inference_mode():
+                    x_tensor = torch.from_numpy(combined_np).float().to(self.device, non_blocking=True)
 
-            need_aux = any(it[2] for it in batch_items)
-            with torch.inference_mode():
-                x_tensor = torch.from_numpy(combined_np).float().to(self.device, non_blocking=True)
-
-                if self.use_amp:
-                    with torch.amp.autocast(device_type="cuda", dtype=torch.float16):
+                    if self.use_amp:
+                        with torch.amp.autocast(device_type="cuda", dtype=torch.float16):
+                            if need_aux:
+                                try:
+                                    out = self.model(x_tensor, return_aux=True)
+                                except TypeError:
+                                    out = self.model(x_tensor)
+                            else:
+                                out = self.model(x_tensor)
+                    else:
                         if need_aux:
                             try:
                                 out = self.model(x_tensor, return_aux=True)
@@ -264,37 +356,29 @@ class ThreadBatchedEvaluator:
                                 out = self.model(x_tensor)
                         else:
                             out = self.model(x_tensor)
-                else:
-                    if need_aux:
-                        try:
-                            out = self.model(x_tensor, return_aux=True)
-                        except TypeError:
-                            out = self.model(x_tensor)
-                    else:
-                        out = self.model(x_tensor)
 
-                if isinstance(out, (tuple, list)) and len(out) == 3:
-                    logits_t, val_t, aux_t = out
-                    logits_np = logits_t.detach().cpu().numpy()
-                    val_np = val_t.detach().cpu().numpy()
-                    aux_np = (
-                        {k: v.detach().cpu().numpy() for k, v in aux_t.items()}
-                        if (need_aux and isinstance(aux_t, dict))
-                        else {}
-                    )
-                elif isinstance(out, (tuple, list)) and len(out) == 2:
-                    logits_t, val_t = out
-                    logits_np = logits_t.detach().cpu().numpy()
-                    val_np = val_t.detach().cpu().numpy()
-                    aux_np = {}
-                else:
-                    logits_np = out.detach().cpu().numpy()
-                    val_np = np.zeros((total_n, 1), dtype=np.float32)
-                    aux_np = {}
+                    if isinstance(out, (tuple, list)) and len(out) == 3:
+                        logits_t, val_t, aux_t = out
+                        logits_np = logits_t.detach().cpu().numpy()
+                        val_np = val_t.detach().cpu().numpy()
+                        aux_np = (
+                            {k: v.detach().cpu().numpy() for k, v in aux_t.items()}
+                            if (need_aux and isinstance(aux_t, dict))
+                            else {}
+                        )
+                    elif isinstance(out, (tuple, list)) and len(out) == 2:
+                        logits_t, val_t = out
+                        logits_np = logits_t.detach().cpu().numpy()
+                        val_np = val_t.detach().cpu().numpy()
+                        aux_np = {}
+                    else:
+                        logits_np = out.detach().cpu().numpy()
+                        val_np = np.zeros((total_n, 1), dtype=np.float32)
+                        aux_np = {}
 
         except Exception as e:
             logger.error(f"[ThreadBatchedEvaluator] Falha no forward pass batched: {e}", exc_info=True)
-            for _, fut, _ in batch_items:
+            for _, _, fut, _ in batch_items:
                 if not fut.done():
                     fut.set_exception(e)
             return
@@ -308,10 +392,115 @@ class ThreadBatchedEvaluator:
             logits_np = logits_np[np.newaxis, :]
 
         offset = 0
-        for (_, fut, _), size in zip(batch_items, sizes):
+        for (_, _, fut, _), size in zip(batch_items, sizes):
             w_policy = logits_np[offset : offset + size]
             w_val = val_np[offset : offset + size]
             w_aux = {k: v[offset : offset + size] for k, v in aux_np.items()}
             if not fut.done():
                 fut.set_result((w_policy, w_val, w_aux))
             offset += size
+
+    def _dispatch_ptr_batch(self, ptr_items: List[Tuple[str, Tuple, concurrent.futures.Future, Any]]) -> None:
+        """Agrupa requisições 'ptr', alinha dimensão de ação ao max_k do lote e executa forward_pointer."""
+        bsz = len(ptr_items)
+        ks = [int(it[1][8]) for it in ptr_items]
+        max_k = max(1, max(ks))
+
+        if not hasattr(self.model, "forward_pointer"):
+            for (_, _, fut, _), k_i in zip(ptr_items, ks):
+                if not fut.done():
+                    fut.set_result((np.ones(k_i, dtype=np.float32) / float(max(1, k_i)), 0.0))
+            return
+
+        card_ids = np.stack([it[1][0] for it in ptr_items], axis=0)
+        zones = np.stack([it[1][1] for it in ptr_items], axis=0)
+        owners = np.stack([it[1][2] for it in ptr_items], axis=0)
+        scalars = np.stack([it[1][3] for it in ptr_items], axis=0)
+        globals_np = np.stack([it[1][4] for it in ptr_items], axis=0)
+
+        act_kinds = np.zeros((bsz, max_k), dtype=np.int64)
+        act_tidxs = np.full((bsz, max_k), -1, dtype=np.int64)
+        feat_dim = ptr_items[0][1][7].shape[-1]
+        act_feats = np.zeros((bsz, max_k, feat_dim), dtype=np.float32)
+        for i, it in enumerate(ptr_items):
+            k_i = ks[i]
+            act_kinds[i, :k_i] = it[1][5]
+            act_tidxs[i, :k_i] = it[1][6]
+            act_feats[i, :k_i] = it[1][7]
+
+        with self._infer_lock:
+            if hasattr(self.model, "eval"):
+                self.model.eval()
+            with torch.inference_mode():
+                t_cids = torch.from_numpy(card_ids).to(self.device, non_blocking=True)
+                t_zones = torch.from_numpy(zones).to(self.device, non_blocking=True)
+                t_owners = torch.from_numpy(owners).to(self.device, non_blocking=True)
+                t_scalars = torch.from_numpy(scalars).to(self.device, non_blocking=True)
+                t_glob = torch.from_numpy(globals_np).to(self.device, non_blocking=True)
+                t_kinds = torch.from_numpy(act_kinds).to(self.device, non_blocking=True)
+                t_tidxs = torch.from_numpy(act_tidxs).to(self.device, non_blocking=True)
+                t_feats = torch.from_numpy(act_feats).to(self.device, non_blocking=True)
+                t_counts = torch.tensor(ks, dtype=torch.long, device=self.device)
+
+                if self.use_amp:
+                    with torch.amp.autocast(device_type="cuda", dtype=torch.float16):
+                        logits_t, val_t = self.model.forward_pointer(
+                            t_cids, t_zones, t_owners, t_scalars, t_glob,
+                            t_kinds, t_tidxs, t_feats, act_counts=t_counts,
+                        )
+                else:
+                    logits_t, val_t = self.model.forward_pointer(
+                        t_cids, t_zones, t_owners, t_scalars, t_glob,
+                        t_kinds, t_tidxs, t_feats, act_counts=t_counts,
+                    )
+                logits_np = logits_t.float().detach().cpu().numpy()
+                val_np = val_t.float().detach().cpu().numpy()
+
+        for i, (_, _, fut, _) in enumerate(ptr_items):
+            k_i = ks[i]
+            row = logits_np[i, :k_i]
+            exp_l = np.exp(row - np.max(row))
+            probs_k = (exp_l / max(1e-9, float(np.sum(exp_l)))).astype(np.float32)
+            val_i = float(val_np[i].flat[0]) if val_np.size > i else 0.0
+            if not fut.done():
+                fut.set_result((probs_k, val_i))
+
+    def _dispatch_obs_val_batch(self, obs_items: List[Tuple[str, Tuple, concurrent.futures.Future, Any]]) -> None:
+        """Agrupa requisições 'obs_val' e executa encode_observation_tokens -> value_head em lote."""
+        sizes = [int(it[1][0].shape[0]) for it in obs_items]
+        if not hasattr(self.model, "encode_observation_tokens"):
+            for (_, _, fut, _), sz in zip(obs_items, sizes):
+                if not fut.done():
+                    fut.set_result([0.0] * sz)
+            return
+
+        card_ids = np.concatenate([it[1][0] for it in obs_items], axis=0)
+        zones = np.concatenate([it[1][1] for it in obs_items], axis=0)
+        owners = np.concatenate([it[1][2] for it in obs_items], axis=0)
+        scalars = np.concatenate([it[1][3] for it in obs_items], axis=0)
+        globals_np = np.concatenate([it[1][4] for it in obs_items], axis=0)
+
+        with self._infer_lock:
+            if hasattr(self.model, "eval"):
+                self.model.eval()
+            with torch.inference_mode():
+                t_cids = torch.from_numpy(card_ids).to(self.device, non_blocking=True)
+                t_zones = torch.from_numpy(zones).to(self.device, non_blocking=True)
+                t_owners = torch.from_numpy(owners).to(self.device, non_blocking=True)
+                t_scalars = torch.from_numpy(scalars).to(self.device, non_blocking=True)
+                t_glob = torch.from_numpy(globals_np).to(self.device, non_blocking=True)
+
+                if self.use_amp:
+                    with torch.amp.autocast(device_type="cuda", dtype=torch.float16):
+                        _, fused = self.model.encode_observation_tokens(t_cids, t_zones, t_owners, t_scalars, t_glob)
+                        vals_t = self.model.value_head(self.model.value_dropout(fused)).squeeze(-1)
+                else:
+                    _, fused = self.model.encode_observation_tokens(t_cids, t_zones, t_owners, t_scalars, t_glob)
+                    vals_t = self.model.value_head(self.model.value_dropout(fused)).squeeze(-1)
+                vals_np = vals_t.float().detach().cpu().numpy().reshape(-1)
+
+        offset = 0
+        for (_, _, fut, _), sz in zip(obs_items, sizes):
+            if not fut.done():
+                fut.set_result([float(v) for v in vals_np[offset : offset + sz]])
+            offset += sz

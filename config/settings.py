@@ -251,9 +251,8 @@ def _compute_buffer_capacity(ram_gb: float, max_resources: bool = False) -> int:
     """Capacidade do replay buffer em amostras."""
     pct = 0.40 if max_resources else 0.20
     budget_bytes = ram_gb * 1e9 * pct
-    # 16 slots * 48 = 768. features globais = 64. Total = 832.
-    # +32 probs + 1 value. Tudo float32 (4 bytes)
-    bytes_per_sample = (832 + 32 + 1) * 4
+    # Footprint real do ReplayBuffer por amostra (flat state + policies + Pointer arrays)
+    bytes_per_sample = 4538
     capacity = int(budget_bytes / bytes_per_sample)
     max_cap = 20_000_000 if max_resources else 10_000_000
     return max(10_000, min(capacity, max_cap))
@@ -294,6 +293,8 @@ def _probe_inference_latency_ms(
     Retorna a latência estimada de inferência. Se torch não estiver em sys.modules,
     retorna uma estimativa calibrada para evitar o overhead de ~2.0s de carregar o PyTorch.
     """
+    if os.environ.get("TALISHAR_SKIP_GPU_PROBE") == "1":
+        return 1.5 if cuda else 8.0
     import sys
     if "torch" not in sys.modules:
         return 0.8 if cuda else 2.5
@@ -483,6 +484,7 @@ class FaBSettings:
     sprt_p1: float = 0.55
     sprt_alpha: float = 0.05
     sprt_beta: float = 0.05
+    num_layers: int = 2
 
     def estimate_vram_usage(
         self,
@@ -543,8 +545,13 @@ def _build_settings() -> FaBSettings:
     lr         = float(os.environ.get("FAB_LR", 3e-4))
 
     # ── 4.3 Calcular dimensões da rede ────────────────────────────
-    hidden_dim     = _compute_hidden_dim(vram_gb, cuda, max_resources)
+    hidden_dim = (
+        int(os.environ["FAB_HIDDEN_DIM"])
+        if os.environ.get("FAB_HIDDEN_DIM")
+        else _compute_hidden_dim(vram_gb, cuda, max_resources)
+    )
     num_res_blocks = _compute_num_res_blocks(vram_gb, cuda, max_resources)
+    num_layers = int(os.environ.get("FAB_NUM_LAYERS", 2))
     fp16           = cuda
 
     # ── 4.4 Calcular batch_size a partir da VRAM ─────────────────
@@ -568,7 +575,11 @@ def _build_settings() -> FaBSettings:
         num_workers = _compute_workers(cpu_l, ram_gb, cuda, max_resources)
 
     # ── 4.7 Calcular capacidade do buffer ────────────────────────
-    buffer_cap = _compute_buffer_capacity(ram_gb, max_resources)
+    buffer_cap = (
+        int(os.environ["FAB_BUFFER_CAPACITY"])
+        if os.environ.get("FAB_BUFFER_CAPACITY")
+        else _compute_buffer_capacity(ram_gb, max_resources)
+    )
     min_to_train = max(batch_size, 512)
 
     # ── 4.8 Parâmetros derivados de batch e workers ───────────────
@@ -715,7 +726,16 @@ def _build_settings() -> FaBSettings:
         sprt_p1=float(os.environ.get("FAB_SPRT_P1", 0.55)),
         sprt_alpha=float(os.environ.get("FAB_SPRT_ALPHA", 0.05)),
         sprt_beta=float(os.environ.get("FAB_SPRT_BETA", 0.05)),
+        num_layers=num_layers,
     )
+
+
+def refresh_settings() -> FaBSettings:
+    """Reconstrói e atualiza o singleton global SETTINGS in-place."""
+    global SETTINGS
+    _probe_gpu.cache_clear()
+    SETTINGS = _build_settings()
+    return SETTINGS
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -761,7 +781,7 @@ def print_settings_report():
     print(f"  {'Batch Size':<26}  {s.batch_size:<14,}  VRAM livre ÷ ativações/amostra")
     print(f"  {'MCTS Sims/decisão':<26}  {s.mcts_simulations:<14}  80-120ms ÷ latência forward pass")
     print(f"  {'Partidas paralelas':<26}  {s.num_workers:<14}  min(CPU, RAM, Talishar)")
-    print(f"  {'Buffer de Replay':<26}  {s.buffer_capacity:<14,}  RAM ÷ 900 bytes/amostra")
+    print(f"  {'Buffer de Replay':<26}  {s.buffer_capacity:<14,}  RAM ÷ 4538 bytes/amostra")
     print(f"  {'ISMCTS Mundos':<26}  {s.ismcts_worlds:<14}  Hardware scan: {s.inference_latency_ms:.3f} ms/pass")
     print(f"  {'ISMCTS Concorrência':<26}  {s.default_ismcts_concurrency:<14}  threads | multiprocessing | direct_gpu | sequential")
     print(f"  {'Latência Inferência':<26}  {s.inference_latency_ms:<10.3f} ms  Medido em startup (rede proxy)")

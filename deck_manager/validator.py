@@ -1,4 +1,26 @@
 from .slugifier import load_fab_cards_db
+from .repository import CC_LIVING_LEGENDS_SET
+
+CC_BANNED_CARDS_SET = {
+    "tome_of_fyendal_yellow", "drone_of_brutality_red", "drone_of_brutality_yellow", "drone_of_brutality_blue",
+    "tome_of_aetherwind_red", "art_of_war_yellow", "plunder_run_red", "plunder_run_yellow", "plunder_run_blue",
+    "bloodsheath_skeleta", "cash_in_yellow", "luminaris", "tome_of_divinity_yellow", "galaxxi_black",
+    "stubby_hammerers", "belittle_red", "belittle_yellow", "belittle_blue", "awakening_blue",
+    "ball_lightning_red", "ball_lightning_yellow", "ball_lightning_blue", "duskblade", "crown_of_seeds",
+    "voltaire_strike_twice", "rosetta_thorn", "winters_wail", "storm_of_sandikai", "tome_of_firebrand_red",
+    "krakens_aethervein", "berserk_yellow", "bonds_of_ancestry_yellow", "bonds_of_ancestry_blue",
+    "orihon_of_mystic_tenets_blue", "high_octane_red", "count_your_blessings_blue", "nebula_blade",
+    "cosmo_scroll_of_ancestral_tapestry", "tiger_taming_khakkara", "star_fall", "count_your_blessings_red",
+    "count_your_blessings_yellow", "beckoning_mistblade", "teklo_plasma_pistol", "death_dealer",
+    "bonds_of_agony_blue", "golden_tipple_red", "golden_tipple_yellow", "plume_of_evergrowth",
+    "orb_weaver_spinneret_yellow", "orb_weaver_spinneret_blue", "chart_the_high_seas_blue",
+    "wrath_of_retribution_red", "entwine_lightning_red", "entwine_lightning_yellow", "entwine_lightning_blue",
+    "crucible_of_aetherweave", "rotwood_reaper", "mandible_claw", "staff_of_verdant_shoots",
+    "electromagnetic_somersault_red", "electromagnetic_somersault_yellow", "channel_lightning_valley_yellow",
+    "phantom_tidemaw_blue", "reaping_blade", "volzar_the_lightning_rod", "luminaris_celestial_fury",
+    "luminaris_angels_glow", "remembrance_yellow", "millers_grindstone", "zephyr_needle",
+    "symbiosis_shot", "cintari_saber", "cintari_saber_r",
+}
 
 def validate_deck_against_db(deck_obj: dict) -> tuple[bool, list[str], dict]:
     """Valida minuciosamente um deck contra a base de cartas suportadas pelo Talishar.
@@ -77,25 +99,39 @@ def validate_deck_against_db(deck_obj: dict) -> tuple[bool, list[str], dict]:
         
         if fmt in ("cc", "compcc") and is_young_hero:
             errors.append(f"Herói Jovem ('{hero_meta.get('name', hero_id)}') não é permitido no formato Classic Constructed (CC). Utilize a versão Adulta.")
+        elif fmt in ("cc", "compcc") and hero_id.lower() in CC_LIVING_LEGENDS_SET:
+            errors.append(f"Herói '{hero_meta.get('name', hero_id)}' atingiu status Living Legend e não é permitido em Classic Constructed (CC).")
         elif fmt == "blitz" and not is_young_hero and hero_meta:
             errors.append(f"Herói Adulto ('{hero_meta.get('name', hero_id)}') não é permitido no formato BLITZ. Utilize a versão Jovem (Young).")
             
-    # 4. Limites de cópias de cartas por formato
+    # 4. Limites de cópias de cartas por formato, cartas banidas e equipamentos lendários
     max_copies = 2 if fmt == "blitz" else 3
     for cid, tot in card_totals.items():
         if cid in heroes:
             continue
+        if fmt in ("cc", "compcc") and cid.lower() in CC_BANNED_CARDS_SET:
+            errors.append(f"Carta '{cid}' é banida no formato Classic Constructed (CC).")
         meta = db.get(cid, {})
         slot = meta.get("slot", "Deck")
         # Base Evos (subtype 'Base' ou slot 'Equipment' com Base) podem ter múltiplas cópias
-        subtype = meta.get("subtype", "")
-        if tot > max_copies:
+        subtype = str(meta.get("subtype", ""))
+        is_legendary_eq = (
+            str(meta.get("rarity", "")).upper() == "L"
+            or (slot in ("Head", "Chest", "Arms", "Legs", "Equipment") and "base" not in subtype.lower())
+        )
+        if is_legendary_eq and tot > 1:
+            errors.append(f"Equipamento Lendário '{cid}' permite no máximo 1 cópia ({tot} cópias).")
+        elif tot > max_copies:
             errors.append(f"Carta '{cid}' excede o limite de {max_copies} cópias para o formato {fmt.upper()} ({tot} cópias).")
 
-    # 5. Tamanho mínimo do deck principal
+    # 5. Tamanho mínimo e máximo do deck
     min_deck = 60 if fmt in ("cc", "compcc") else 40
     if total_deck_cards < min_deck:
         errors.append(f"Quantidade de cartas de Deck principal ({total_deck_cards}) abaixo do mínimo exigido para o formato {fmt.upper()} ({min_deck} cartas).")
+    total_non_hero_cards = sum(tot for cid, tot in card_totals.items() if cid not in heroes)
+    max_total = 80 if fmt in ("cc", "compcc") else (52 if fmt == "blitz" else None)
+    if max_total is not None and total_non_hero_cards > max_total:
+        errors.append(f"Total de cartas ({total_non_hero_cards}) excede o máximo permitido para o formato {fmt.upper()} ({max_total} cartas).")
 
     # 6. Validação de slots de equipamentos e armas
     total_equipment_pieces = (

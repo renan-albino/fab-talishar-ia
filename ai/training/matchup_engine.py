@@ -37,25 +37,51 @@ class RoundRobinMatchupEngine:
         except Exception:
             return "betsy"
 
-    def _generate_cycle(self, pool: List[str], mode: str = "cross") -> collections.deque:
+    def _generate_cycle(
+        self,
+        pool: List[str],
+        mode: str = "cross",
+        deck_weights: Optional[Dict[str, float]] = None,
+    ) -> collections.deque:
         if not pool:
             fallback = self._get_fallback_deck()
             return collections.deque([(fallback, fallback)])
+
+        w_map = (
+            {d: max(0.25, float(deck_weights.get(d, 1.0))) for d in pool}
+            if deck_weights
+            else None
+        )
+        min_w = min(w_map.values()) if w_map else 1.0
+
         if len(pool) == 1 or mode == "mirror":
-            pairs = [(d, d) for d in pool]
+            pairs: List[Tuple[str, str]] = []
+            for d in pool:
+                reps = max(1, min(6, int(round(w_map[d] / max(0.25, min_w))))) if w_map else 1
+                pairs.extend([(d, d)] * reps)
             self.rng.shuffle(pairs)
             return collections.deque(pairs)
 
-        pairs: List[Tuple[str, str]] = []
+        pairs = []
         for i in range(len(pool)):
             for j in range(len(pool)):
                 if mode == "mixed" or i != j:
-                    pairs.append((pool[i], pool[j]))
+                    if w_map:
+                        avg_w = 0.5 * (w_map[pool[i]] + w_map[pool[j]])
+                        reps = max(1, min(6, int(round(avg_w / max(0.25, min_w)))))
+                        pairs.extend([(pool[i], pool[j])] * reps)
+                    else:
+                        pairs.append((pool[i], pool[j]))
 
         self.rng.shuffle(pairs)
         return collections.deque(pairs)
 
-    def next_pair(self, pool: List[str], mode: str = "cross") -> Tuple[str, str]:
+    def next_pair(
+        self,
+        pool: List[str],
+        mode: str = "cross",
+        deck_weights: Optional[Dict[str, float]] = None,
+    ) -> Tuple[str, str]:
         with self._lock:
             if not pool:
                 fallback = self._get_fallback_deck()
@@ -67,11 +93,16 @@ class RoundRobinMatchupEngine:
                     return (pool[0], pool[0])
 
             normalized_pool = sorted(list(pool))
-            cache_key = (tuple(normalized_pool), mode)
+            weights_key = (
+                tuple((d, round(max(0.25, float(deck_weights.get(d, 1.0))), 2)) for d in normalized_pool)
+                if deck_weights
+                else None
+            )
+            cache_key = (tuple(normalized_pool), mode, weights_key)
             if getattr(self, "_current_cache_key", None) != cache_key or not self._cycle_queue:
                 self._current_cache_key = cache_key
                 self._current_pool = normalized_pool
-                self._cycle_queue = self._generate_cycle(self._current_pool, mode=mode)
+                self._cycle_queue = self._generate_cycle(self._current_pool, mode=mode, deck_weights=deck_weights)
 
             pair = self._cycle_queue.popleft()
             self.pair_counts[pair] += 1
