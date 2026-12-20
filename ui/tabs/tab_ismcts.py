@@ -63,14 +63,16 @@ def render_tab_ismcts():
             available_cols = [c for c in display_cols if c in df_ismcts.columns]
             st.dataframe(df_ismcts[available_cols].tail(25).iloc[::-1], use_container_width=True)
 
-            if st.button("🗑️ Limpar Histórico de Telemetria ISMCTS"):
-                try:
-                    os.remove(ismcts_log_path)
-                    get_fast_line_count.clear()
-                    st.toast("Histórico ISMCTS limpo com sucesso!", icon="🗑️")
-                    st.rerun() if hasattr(st, "rerun") else st.experimental_rerun()
-                except Exception as e:
-                    st.error(f"Erro ao limpar log: {e}")
+            with st.popover("🗑️ Limpar Histórico de Telemetria ISMCTS"):
+                st.warning("⚠️ Remove permanentemente `logs/ismcts_decisions.jsonl`.")
+                if st.button("✔️ Confirmar Limpeza", key="btn_confirm_clear_ismcts", type="primary", use_container_width=True):
+                    try:
+                        os.remove(ismcts_log_path)
+                        get_fast_line_count.clear()
+                        st.toast("Histórico ISMCTS limpo com sucesso!", icon="🗑️")
+                        st.rerun() if hasattr(st, "rerun") else st.experimental_rerun()
+                    except Exception as e:
+                        st.error(f"Erro ao limpar log: {e}")
         else:
             st.info("Nenhuma decisão ISMCTS registrada no arquivo de log ainda.")
     else:

@@ -1,0 +1,162 @@
+{
+  "name": "Puffin Hightail CC",
+  "format": "cc",
+  "cards": [
+    {
+      "identifier": "puffin_hightail",
+      "total": 1
+    },
+    {
+      "identifier": "polly_cranka",
+      "total": 1
+    },
+    {
+      "identifier": "spitfire",
+      "total": 1
+    },
+    {
+      "identifier": "balance_of_justice",
+      "total": 1
+    },
+    {
+      "identifier": "cogwerx_tinker_rings",
+      "total": 1
+    },
+    {
+      "identifier": "crown_of_dominion",
+      "total": 1
+    },
+    {
+      "identifier": "crown_of_providence",
+      "total": 1
+    },
+    {
+      "identifier": "fyendals_spring_tunic",
+      "total": 1
+    },
+    {
+      "identifier": "nullrune_gloves",
+      "total": 1
+    },
+    {
+      "identifier": "unicycle",
+      "total": 1
+    },
+    {
+      "identifier": "viziertronic_model_i",
+      "total": 1
+    },
+    {
+      "identifier": "backspin_thrust_red",
+      "total": 3
+    },
+    {
+      "identifier": "backup_protocol_red_red",
+      "total": 2
+    },
+    {
+      "identifier": "cheating_scoundrel_red",
+      "total": 2
+    },
+    {
+      "identifier": "cog_in_the_machine_red",
+      "total": 3
+    },
+    {
+      "identifier": "cogwerx_dovetail_red",
+      "total": 3
+    },
+    {
+      "identifier": "cogwerx_zeppelin_red",
+      "total": 3
+    },
+    {
+      "identifier": "conqueror_of_the_high_seas_red",
+      "total": 2
+    },
+    {
+      "identifier": "enlightened_strike_red",
+      "total": 2
+    },
+    {
+      "identifier": "fate_foreseen_red",
+      "total": 3
+    },
+    {
+      "identifier": "gear_turner_red",
+      "total": 3
+    },
+    {
+      "identifier": "palantir_aeronought_red",
+      "total": 3
+    },
+    {
+      "identifier": "pummel_red",
+      "total": 1
+    },
+    {
+      "identifier": "shelter_from_the_storm_red",
+      "total": 3
+    },
+    {
+      "identifier": "sky_skimmer_red",
+      "total": 3
+    },
+    {
+      "identifier": "soup_up_red",
+      "total": 3
+    },
+    {
+      "identifier": "crash_site_salvage_yellow",
+      "total": 3
+    },
+    {
+      "identifier": "golden_skywarden_yellow",
+      "total": 3
+    },
+    {
+      "identifier": "jolly_bludger_yellow",
+      "total": 1
+    },
+    {
+      "identifier": "riches_of_tropal_dhani_yellow",
+      "total": 1
+    },
+    {
+      "identifier": "cogwerx_workshop_blue",
+      "total": 3
+    },
+    {
+      "identifier": "cogwerx_zeppelin_blue",
+      "total": 3
+    },
+    {
+      "identifier": "copper_cog_blue",
+      "total": 3
+    },
+    {
+      "identifier": "overcrowded_blue",
+      "total": 1
+    },
+    {
+      "identifier": "sky_skimmer_blue",
+      "total": 3
+    },
+    {
+      "identifier": "soup_up_blue",
+      "total": 3
+    },
+    {
+      "identifier": "sunken_treasure_blue",
+      "total": 3
+    }
+  ],
+  "hero": "puffin_hightail",
+  "hero_name": "Puffin, Hightail",
+  "class": "PIRATE,MECHANOLOGIST",
+  "talents": [
+    "PIRATE"
+  ],
+  "is_young": false,
+  "slug": "puffin"
+}

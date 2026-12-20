@@ -1,0 +1,150 @@
+{
+  "name": "Zyggy Starlight CC",
+  "format": "cc",
+  "cards": [
+    {
+      "identifier": "zyggy_starlight",
+      "total": 1
+    },
+    {
+      "identifier": "iris_of_reality",
+      "total": 1
+    },
+    {
+      "identifier": "reality_refractor",
+      "total": 1
+    },
+    {
+      "identifier": "balance_of_justice",
+      "total": 1
+    },
+    {
+      "identifier": "calming_gesture",
+      "total": 1
+    },
+    {
+      "identifier": "crown_of_providence",
+      "total": 1
+    },
+    {
+      "identifier": "crown_of_reflection",
+      "total": 1
+    },
+    {
+      "identifier": "fyendals_spring_tunic",
+      "total": 1
+    },
+    {
+      "identifier": "lightning_greaves",
+      "total": 1
+    },
+    {
+      "identifier": "phantasmal_footsteps",
+      "total": 1
+    },
+    {
+      "identifier": "astral_etchings_red",
+      "total": 2
+    },
+    {
+      "identifier": "command_and_conquer_red",
+      "total": 3
+    },
+    {
+      "identifier": "enlightened_strike_red",
+      "total": 3
+    },
+    {
+      "identifier": "fate_foreseen_red",
+      "total": 3
+    },
+    {
+      "identifier": "gone_in_a_flash_red",
+      "total": 3
+    },
+    {
+      "identifier": "miraging_metamorph_red",
+      "total": 3
+    },
+    {
+      "identifier": "phantasmaclasm_red",
+      "total": 3
+    },
+    {
+      "identifier": "shelter_from_the_storm_red",
+      "total": 3
+    },
+    {
+      "identifier": "sigil_of_solace_red",
+      "total": 3
+    },
+    {
+      "identifier": "sink_below_red",
+      "total": 3
+    },
+    {
+      "identifier": "spears_of_surreality_red",
+      "total": 3
+    },
+    {
+      "identifier": "stardust_spike_red",
+      "total": 3
+    },
+    {
+      "identifier": "restless_coalescence_yellow",
+      "total": 3
+    },
+    {
+      "identifier": "cosmic_duality_blue",
+      "total": 3
+    },
+    {
+      "identifier": "crackle_from_afar_blue",
+      "total": 3
+    },
+    {
+      "identifier": "enigma_chimera_blue",
+      "total": 3
+    },
+    {
+      "identifier": "fleeing_starbreeze_blue",
+      "total": 3
+    },
+    {
+      "identifier": "haze_bending_blue",
+      "total": 3
+    },
+    {
+      "identifier": "nourishing_glow_blue",
+      "total": 3
+    },
+    {
+      "identifier": "ripple_away_blue",
+      "total": 3
+    },
+    {
+      "identifier": "shimmering_mirage_blue",
+      "total": 3
+    },
+    {
+      "identifier": "shimmers_of_silver_blue",
+      "total": 3
+    },
+    {
+      "identifier": "spears_of_surreality_blue",
+      "total": 3
+    },
+    {
+      "identifier": "warmongers_diplomacy_blue",
+      "total": 3
+    }
+  ],
+  "hero": "zyggy_starlight",
+  "hero_name": "Zyggy Starlight",
+  "class": "ILLUSIONIST",
+  "talents": [
+    "LIGHT"
+  ],
+  "is_young": false,
+  "slug": "zyggy"
+}

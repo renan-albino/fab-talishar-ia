@@ -359,20 +359,20 @@ class ThreadBatchedEvaluator:
 
                     if isinstance(out, (tuple, list)) and len(out) == 3:
                         logits_t, val_t, aux_t = out
-                        logits_np = logits_t.detach().cpu().numpy()
-                        val_np = val_t.detach().cpu().numpy()
+                        logits_np = logits_t.detach().float().cpu().numpy()
+                        val_np = val_t.detach().float().cpu().numpy()
                         aux_np = (
-                            {k: v.detach().cpu().numpy() for k, v in aux_t.items()}
+                            {k: v.detach().float().cpu().numpy() for k, v in aux_t.items()}
                             if (need_aux and isinstance(aux_t, dict))
                             else {}
                         )
                     elif isinstance(out, (tuple, list)) and len(out) == 2:
                         logits_t, val_t = out
-                        logits_np = logits_t.detach().cpu().numpy()
-                        val_np = val_t.detach().cpu().numpy()
+                        logits_np = logits_t.detach().float().cpu().numpy()
+                        val_np = val_t.detach().float().cpu().numpy()
                         aux_np = {}
                     else:
-                        logits_np = out.detach().cpu().numpy()
+                        logits_np = out.detach().float().cpu().numpy()
                         val_np = np.zeros((total_n, 1), dtype=np.float32)
                         aux_np = {}
 

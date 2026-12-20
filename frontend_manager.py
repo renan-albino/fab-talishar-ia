@@ -322,7 +322,14 @@ def is_bot_running_for_game(game_name: str) -> bool:
             if p.info.get('status') == psutil.STATUS_ZOMBIE:
                 continue
             cmd = p.info.get('cmdline') or []
-            if any("bot_client.py" in str(arg) for arg in cmd) and any(str(game_name) in str(arg) for arg in cmd):
+            target = str(game_name)
+            has_bot = any("bot_client.py" in str(arg) for arg in cmd)
+            has_room = any(
+                (str(cmd[i]) == "--room" and i + 1 < len(cmd) and str(cmd[i + 1]) == target)
+                or str(cmd[i]) == f"--room={target}"
+                for i in range(len(cmd))
+            )
+            if has_bot and has_room:
                 return True
     except Exception:
         pass

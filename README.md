@@ -394,7 +394,7 @@ Para garantir que todos os módulos de IA, simulador, ISMCTS, podas táticas e e
 ```bash
 ./venv/bin/pytest
 ```
-*(Todos os 585 testes automatizados executam e passam em ~50 segundos, isolados nativamente via `pytest.ini` e `tests/conftest.py`).*
+*(Todos os 628 testes automatizados executam e passam em ~50 segundos, isolados nativamente via `pytest.ini` e `tests/conftest.py`).*
 
 ---
 
@@ -472,7 +472,7 @@ Você também pode executar o script manualmente a qualquer momento quando quise
 O Git Hook `pre-push` é executado automaticamente a cada `git push` para garantir que falhas nunca cheguem ao repositório remoto ou quebrem o GitHub Actions. Ele executa:
 1. **Sintaxe Completa Python** (`compileall`).
 2. **Dry-Run do ISMCTS** (`scripts/analyze_ismcts.py --dry-run`).
-3. **Execução da Suíte de Testes** (`pytest tests/`, 585 testes) [Incremental: pula se apenas documentação foi alterada].
+3. **Execução da Suíte de Testes** (`pytest tests/`, 628 testes) [Incremental: pula se apenas documentação foi alterada].
 4. **Verificação de Sincronização dos Templates** (`prepare_environment.py --export-templates` & diff).
 5. **Build de Produção do Frontend Vite** (`npx vite build`) [Incremental: pula se não houve alterações no frontend].
 
@@ -567,7 +567,7 @@ Para evitar travamento de processos e estouro de buffer causados por buscas recu
 │   ├── manage_state.py       # Gestão de checkpoints compactos, releases e reset com backup
 │   ├── clean_training_state.py # Limpeza atômica e reset (--full-reset com checkpoints e logs)
 │   └── sync_talishar_backend.py # Sincronização com containers Docker
-├── tests/                    # Suíte completa de 615 testes automatizados (pytest)
+├── tests/                    # Suíte completa de 628 testes automatizados (pytest)
 │   ├── test_all_hero_strategies.py # Cobertura de todas as estratégias de heróis
 │   ├── test_hero_hierarchical_strategies.py # Testes de planos de turno e decisões
 │   ├── test_equipment_defense_and_abilities.py # Testes de ativação e bloqueio
@@ -691,6 +691,7 @@ O repositório conta com pipeline de Integração Contínua automatizado em `.gi
 | **Sideboard Data-Driven & Incerteza Bayesiana / MC Dropout (574 Testes - ADR-0019)** | Resolução de sideboard com detecção semântica dinâmica de dano arcano via classes, keywords e texto do herói adversário, pontuação semântica de equipamentos por durabilidade (`battleworn`, `temper`) e conformidade com CR 2.8.2 e CR 3.0 para armas/escudos; e estimação de incerteza Bayesiana no Value Head via Monte Carlo Dropout em lote único (`predict_value_with_uncertainty`), modulando o orçamento MCTS adaptativo (1.5x a 2.0x) e blindando contra absorções levianas de dano no resolvedor de defesa (suíte em `tests/test_sprint4_sideboard_and_mcdropout.py`, 574 testes unitários no pytest) |
 | **Sincronização Upstream Talishar, Arquitetura Pointer & Validação Periódica (615 Testes - ADR-0021)** | Sincronização upstream do Talishar (`e5e8ffad1`) e Talishar-FE (`babc0b2`), remoção de decks rotacionados por Living Legend no CC, arquitetura Pointer Action-In-Input conectada ao `GPUTrainingOrchestrator._train_step` (`schema_version=4` no `ReplayBuffer`), Single-Tree IS-MCTS, filtro CC (`list_cc_legal_decks`), gating por SPRT pareado, suíte de saúde periódica (`scripts/run_test_health_suite.py`) com isolamento hermético (`FAB_LOGS_DIR`/`FAB_CHECKPOINT_DIR`) e 615 testes unitários no pytest. |
 | **Blocos 1, 2 e 3 + Passos 6–9 do Roadmap (615 Testes)** | Limpeza automática de `Talishar/Games/` + correções PHP SHM (`512B`, `GamestateID` bitmask), `SumTree` non-pow2, `fcntl.flock`, `create_model` portátil (`hidden_dim` auto-inferido para migração de GPU), unificação de checkpoints, spooling real de `policy_k` + `hero_id`, `search_single_tree_ismcts` canônico nos pruners, normalizador PHP (`playerPitchCount`/`opponentHandCount`/Hero), coaching contrafactual Bot+Humano na GUI + painel Shadow Mode, `AppTest` das 7 abas (`tests/test_streamlit_apptest.py`), `--league-daemon` + SPRT calibrado, `--curriculum`, `ThreadBatchedEvaluator`/`BatchedInferenceServer` Pointer, `HeadlessSelfPlayLoop` 5 fases/durabilidade e filtro CC oficial (27 Living Legends + banlist) (615 testes unitários no pytest). |
+| **Auditoria de Fidelidade do Pipeline RL, Sim2Real & Higiene (628 Testes - ADR-0022)** | Persistência de `_hero_int` em Sim2Real e `assimilation.py` crash-safe (`save_before_delete=True`, sem deadlock de `file_lock`), `HeadlessSelfPlayLoop` fiel à CR 4.4.3f (compra única no End of Turn com exceção no Turno 0), mascaramento de `opponentHand`, bloqueio multi-carta na Phase B (Dominate/Overpower/equipamentos) e RNG thread-local, eliminação do vazamento `act_features[7] = 0.0` e KL uniforme degenerada, MC Dropout thread-safe (`F.dropout(..., training=True)`), `_obs_cache_lock`, `.float()` em `float16`, `playerResources` tupla em `def_state`, correção de winrate no `Dynamic Rule Tuner`, annealing de $\beta$ via `epoch_ratio` no PER, Golden Puzzles vivos e correções de UI/Talishar-FE (628 testes unitários no pytest). |
 
 ### 📋 Próximos Horizontes (Consulte [`docs/ROADMAP.md`](docs/ROADMAP.md))
 

@@ -333,7 +333,8 @@ class HeadlessSelfPlayLoop:
                         actions.append({
                             "type": "hand",
                             "name": meta["name"],
-                            "cardNumber": meta.get("name"),
+                            "cardNumber": meta.get("cardNumber") or meta.get("name"),
+                            "card_idx": idx,
                             "card_index": idx,
                             "slot_idx": idx,
                             "mode": min(idx, 7),
@@ -341,6 +342,7 @@ class HeadlessSelfPlayLoop:
                             "power": int(meta.get("power", 3)),
                             "has_go_again": bool(meta.get("has_go_again", False)),
                             "dominate": bool(meta.get("dominate", False)),
+                            "overpower": bool(meta.get("overpower", False)),
                             "raw": card
                         })
 
@@ -363,6 +365,7 @@ class HeadlessSelfPlayLoop:
                             "power": int(meta.get("power", 3)),
                             "has_go_again": bool(meta.get("has_go_again", False)),
                             "dominate": bool(meta.get("dominate", False)),
+                            "overpower": bool(meta.get("overpower", False)),
                             "raw": card,
                         })
 
@@ -373,10 +376,15 @@ class HeadlessSelfPlayLoop:
             # Fase defensiva: pode passar (não bloquear) ou bloquear com equipamentos e cartas da mão (CR 7.3.2)
             actions.append({"type": "pass_priority", "mode": 31})
             active_chain = state.get("activeChainLink", {})
-            is_dominate = bool(active_chain.get("dominate", False)) if hasattr(active_chain, "get") else False
-            already_blocked_hand = int(active_chain.get("handCardsBlocked", 0)) if hasattr(active_chain, "get") else 0
+            is_dominate = bool(active_chain.get("dominate") or active_chain.get("hasDominate")) if hasattr(active_chain, "get") else False
+            is_overpower = bool(active_chain.get("overpower") or active_chain.get("hasOverpower")) if hasattr(active_chain, "get") else False
+            already_blocked_hand = int(active_chain.get("handCardsBlocked", 0) or 0) if hasattr(active_chain, "get") else 0
+            already_blocked_actions = int(active_chain.get("actionCardsBlocked", 0) or 0) if hasattr(active_chain, "get") else 0
+            blocked_eq_slots = set(active_chain.get("blockedEquipSlots", ())) if hasattr(active_chain, "get") else set()
 
             for eq_idx, eq in enumerate(state.get("playerEquipment", [])):
+                if eq_idx in blocked_eq_slots:
+                    continue
                 if isinstance(eq, Mapping) and (eq.get("isBroken") or eq.get("broken")):
                     continue
                 eq_meta = eq if (isinstance(eq, Mapping) and "defense" in eq and "name" in eq) else GameSimulator.extract_card_meta(eq)
@@ -397,7 +405,11 @@ class HeadlessSelfPlayLoop:
                 hand = list(state.get("playerHand", []))
                 for idx, card in enumerate(hand):
                     meta = card if (isinstance(card, Mapping) and "defense" in card and "name" in card) else GameSimulator.extract_card_meta(card)
-                    if self._card_type(card, meta) in ("DR", "DEFENSE REACTION"):
+                    c_type = self._card_type(card, meta)
+                    if c_type in ("DR", "DEFENSE REACTION"):
+                        continue
+                    is_action_card = c_type in ("AA", "A", "ATTACK ACTION", "ACTION") or "ACTION" in c_type
+                    if is_overpower and already_blocked_actions >= 1 and is_action_card:
                         continue
                     def_val = int(meta.get("defense", 0))
                     if def_val > 0:
@@ -408,6 +420,7 @@ class HeadlessSelfPlayLoop:
                             "slot_idx": idx,
                             "mode": 28,
                             "defense": def_val,
+                            "is_action_card": is_action_card,
                             "cards": [card][:1] if is_dominate else [card]
                         })
 
@@ -527,11 +540,11 @@ class HeadlessSelfPlayLoop:
 
         return actions
 
-    def _upkeep_and_swap(self, state: ImmutableGameState) -> ImmutableGameState:
+    def _upkeep_and_swap(self, state: ImmutableGameState, first_turn: bool = False) -> ImmutableGameState:
         """
         Executa a fase de fim de turno / upkeep:
-        - Cartas de pitch vão para o fundo da biblioteca
-        - Desenha até o intellect (4 cartas)
+        - Cartas de pitch vão para o fundo da biblioteca (CR 4.4.3c)
+        - Jogador que encerrou o turno compra até o intellect (4 cartas); oponente só compra no Turno 0 (CR 4.4.3f)
         - Inverte a perspectiva dos jogadores (troca atacante/defensor)
         """
         # Jogador 1 (que terminou o turno)
@@ -550,17 +563,18 @@ class HeadlessSelfPlayLoop:
             p1_hand.extend(p1_deck[:draw_n])
             p1_deck = p1_deck[draw_n:]
 
-        # Jogador 2 (oponente)
+        # Jogador 2 (oponente): pitch volta ao fundo (CR 4.4.3c); só compra até intellect no Turno 0 (CR 4.4.3f)
         p2_hand = list(state.get("opponentHand", []))
         p2_deck = list(state.get("opponentDeck", []))
         p2_pitch = list(state.get("opponentPitch", []))
         p2_deck.extend(p2_pitch)
 
-        needed_p2 = max(0, intellect - len(p2_hand))
-        if needed_p2 > 0 and p2_deck:
-            draw_n2 = min(needed_p2, len(p2_deck))
-            p2_hand.extend(p2_deck[:draw_n2])
-            p2_deck = p2_deck[draw_n2:]
+        if first_turn:
+            needed_p2 = max(0, intellect - len(p2_hand))
+            if needed_p2 > 0 and p2_deck:
+                draw_n2 = min(needed_p2, len(p2_deck))
+                p2_hand.extend(p2_deck[:draw_n2])
+                p2_deck = p2_deck[draw_n2:]
 
         # Nova perspectiva invertida (o antigo P2 agora é o jogador ativo)
         updates = {
@@ -651,15 +665,15 @@ class HeadlessSelfPlayLoop:
         use_ismcts: bool,
     ) -> Tuple[int, np.ndarray, Optional[np.ndarray]]:
         """Executa MCTSEngine ou ISMCTSEngine (com opponentHand mascarada) e extrai policy_k."""
+        opp_cnt = len(state.get("opponentHand", ()))
+        search_state = state.replace(opponentHand=tuple(), opponentHandCount=opp_cnt, theirHandCount=opp_cnt)
         if use_ismcts:
-            opp_cnt = len(state.get("opponentHand", ()))
-            search_state = state.replace(opponentHand=tuple(), opponentHandCount=opp_cnt, theirHandCount=opp_cnt)
             best_idx, policy_probs, _ = engine.search_single_tree_ismcts(
                 search_state, legal_actions, num_simulations=num_sims, training_mode=training_mode
             )
         else:
             best_idx, policy_probs = engine.search(
-                state, legal_actions, num_simulations=num_sims, training_mode=training_mode,
+                search_state, legal_actions, num_simulations=num_sims, training_mode=training_mode,
                 state_vec=state_vec, adaptive_budget=False,
             )
         if not policy_probs.any() or sum(policy_probs) == 0:
@@ -678,6 +692,7 @@ class HeadlessSelfPlayLoop:
         trajectory: List[Any],
         training_mode: bool,
         use_ismcts: bool,
+        first_turn: bool = False,
     ) -> Tuple[ImmutableGameState, int]:
         """Executa janela Phase ARS se mão não-vazia e arsenal vazio, depois faz upkeep e troca turno."""
         if state.get("playerHand") and not state.get("playerArsenal"):
@@ -705,7 +720,7 @@ class HeadlessSelfPlayLoop:
                             playerArsenal=(ars_card,),
                             playerArse=(ars_card,),
                         )
-        state = self._upkeep_and_swap(state)
+        state = self._upkeep_and_swap(state, first_turn=first_turn)
         return state, (2 if active_player == 1 else 1)
 
     def play_game(
@@ -722,10 +737,6 @@ class HeadlessSelfPlayLoop:
         winner = 1 (P1 venceu), 2 (P2 venceu), ou 0 (empate/timeout).
         Suporta rede de oponente distinta (opp_model) para arenas entre checkpoints.
         """
-        if seed is not None:
-            random.seed(seed)
-            np.random.seed(seed & 0xFFFFFFFF)
-
         eff_training_mode = self.training_mode if training_mode is None else bool(training_mode)
         eff_use_ismcts = self.use_ismcts if use_ismcts is None else bool(use_ismcts)
 
@@ -740,12 +751,19 @@ class HeadlessSelfPlayLoop:
             mcts2 = MCTSEngine(p2_model, device=self.device)
 
         trajectory = []
-        turn = 0
+        step_iters = 0
+        turn_swaps = 0
+        turn_actions = 0
         active_player = 1  # 1 ou 2
 
-        # Loop de turnos (limite máximo de 120 iterações para segurança)
-        while state.get("playerHealth", 40) > 0 and state.get("opponentHealth", 40) > 0 and turn < 120:
-            turn += 1
+        # Loop de turnos reais (até 120 trocas de turno, com guarda de 400 iterações totais e 20 ações/turno)
+        while (
+            state.get("playerHealth", 40) > 0
+            and state.get("opponentHealth", 40) > 0
+            and turn_swaps < 120
+            and step_iters < 400
+        ):
+            step_iters += 1
             phase = str(state.get("turnPhase", state.get("phase", "M"))).upper()
 
             # ── 1. Fase Principal de Ataque (M) ──────────────────────
@@ -771,13 +789,17 @@ class HeadlessSelfPlayLoop:
                 pre_o_hp = float(state.get("opponentHealth", 40))
                 board_eval = pre_p_hp - pre_o_hp
 
-                if action.get("type") == "pass_priority":
+                if action.get("type") == "pass_priority" or turn_actions >= 20:
                     # Fim do turno do jogador ativo: Phase ARS opcional -> upkeep e passa a vez
                     trajectory.append(_TrajectoryStep((vec, full_policy, active_player, board_eval, 0.0, 0.0), decision=decision, policy_k=policy_k))
                     state, active_player = self._maybe_arsenal_and_end_turn(
-                        state, active_player, mcts, trajectory, eff_training_mode, eff_use_ismcts
+                        state, active_player, mcts, trajectory, eff_training_mode, eff_use_ismcts,
+                        first_turn=(turn_swaps == 0),
                     )
+                    turn_swaps += 1
+                    turn_actions = 0
                 else:
+                    turn_actions += 1
                     # Marca arma como usada neste turno (once-per-turn)
                     if action.get("type") == "weapon":
                         w_idx = int(action.get("slot_idx", -1))
@@ -803,38 +825,74 @@ class HeadlessSelfPlayLoop:
                     if state.get("opponentHealth", 40) <= 0:
                         break
 
-                    # ── 2. Fase de Bloqueio (B) ──────────────────────
+                    # ── 2. Fase de Bloqueio (B) — Multi-card iterativo (CR 7.3.2) ─
                     defending_player = 2 if active_player == 1 else 1
                     state = self._swap_perspective_for_defense(state)
-
-                    def_actions = self._get_legal_actions(state)
+                    pre_block_state = state
                     def_mcts = mcts2 if defending_player == 2 else mcts1
-
-                    def_vec = FaBPolicyValueNetwork.extract_state_vector(state)
                     base_def_sims = max(3, self.mcts_sims // 2)
-                    adaptive_def_sims = calculate_adaptive_mcts_budget(
-                        base_sims=base_def_sims,
-                        legal_actions=def_actions,
-                        state=state,
-                    )
-                    def_best_idx, def_full_policy, def_policy_k = self._run_search(
-                        def_mcts, state, def_actions, adaptive_def_sims, def_vec, eff_training_mode, eff_use_ismcts
-                    )
-                    def_decision = build_decision(state, candidates=def_actions, include_pass=False, player_id=defending_player)
-
-                    def_idx = def_best_idx if def_best_idx < len(def_actions) else 0
-                    def_action = def_actions[def_idx]
-
                     def_pre_p_hp = float(state.get("playerHealth", 40))
-                    def_pre_o_hp = float(state.get("opponentHealth", 40))
-                    def_board_eval = def_pre_p_hp - def_pre_o_hp
 
-                    # Resolução do bloqueio (atualiza durabilidade de equipamentos e dano projetado)
-                    state = GameSimulator.simulate_defense(state, def_action)
+                    blocked_cards: List[Any] = []
+                    def_traj_indices: List[int] = []
+                    max_blocks = 6
+                    for _ in range(max_blocks):
+                        def_actions = self._get_legal_actions(state)
+                        if len(def_actions) <= 1 and blocked_cards:
+                            break
+                        def_vec = FaBPolicyValueNetwork.extract_state_vector(state)
+                        adaptive_def_sims = calculate_adaptive_mcts_budget(
+                            base_sims=base_def_sims,
+                            legal_actions=def_actions,
+                            state=state,
+                        )
+                        def_best_idx, def_full_policy, def_policy_k = self._run_search(
+                            def_mcts, state, def_actions, adaptive_def_sims, def_vec, eff_training_mode, eff_use_ismcts
+                        )
+                        def_decision = build_decision(state, candidates=def_actions, include_pass=False, player_id=defending_player)
 
+                        def_idx = def_best_idx if def_best_idx < len(def_actions) else 0
+                        def_action = def_actions[def_idx]
+                        def_board_eval = float(state.get("playerHealth", 40)) - float(state.get("opponentHealth", 40))
+
+                        def_traj_indices.append(len(trajectory))
+                        trajectory.append(_TrajectoryStep((def_vec, def_full_policy, defending_player, def_board_eval, 0.0, 0.0), decision=def_decision, policy_k=def_policy_k))
+
+                        if def_action.get("type") == "pass_priority":
+                            break
+
+                        blocked_cards.extend(def_action.get("cards") or ())
+                        chain = dict(state.get("activeChainLink", {}))
+                        new_def = int(chain.get("totalDefense", 0) or 0) + int(def_action.get("defense", 0) or 0)
+                        chain["totalDefense"] = new_def
+                        chain["defense"] = new_def
+                        chain["block"] = new_def
+                        loop_updates: Dict[str, Any] = {}
+                        if def_action.get("is_equipment"):
+                            chain["blockedEquipSlots"] = tuple(chain.get("blockedEquipSlots", ())) + (int(def_action.get("slot_idx", -1)),)
+                        else:
+                            b_hand = list(state.get("playerHand", ()))
+                            b_disc = list(state.get("playerDiscard", ()))
+                            s_idx = int(def_action.get("slot_idx", -1))
+                            if 0 <= s_idx < len(b_hand):
+                                b_disc.append(b_hand.pop(s_idx))
+                            loop_updates["playerHand"] = tuple(b_hand)
+                            loop_updates["playerDiscard"] = tuple(b_disc)
+                            chain["handCardsBlocked"] = int(chain.get("handCardsBlocked", 0) or 0) + 1
+                            if def_action.get("is_action_card"):
+                                chain["actionCardsBlocked"] = int(chain.get("actionCardsBlocked", 0) or 0) + 1
+                        loop_updates["activeChainLink"] = ImmutableGameState(chain)
+                        state = state.replace(**loop_updates)
+
+                    # Resolução única do bloqueio acumulado (evita dupla subtração de dano)
+                    final_def_action = {"type": "block", "cards": blocked_cards} if blocked_cards else {"type": "pass_priority", "mode": 31}
+                    state = GameSimulator.simulate_defense(pre_block_state, final_def_action)
                     def_post_p_hp = float(state.get("playerHealth", def_pre_p_hp))
                     def_step_delta_hp = def_post_p_hp - def_pre_p_hp
-                    trajectory.append(_TrajectoryStep((def_vec, def_full_policy, defending_player, def_board_eval, def_step_delta_hp, 0.0), decision=def_decision, policy_k=def_policy_k))
+                    if def_traj_indices:
+                        last_def_i = def_traj_indices[-1]
+                        t_step = trajectory[last_def_i]
+                        trajectory[last_def_i] = _TrajectoryStep((t_step[0], t_step[1], t_step[2], t_step[3], def_step_delta_hp, 0.0), decision=t_step.decision, policy_k=t_step.policy_k)
 
                     # ── 3. Fase de Attack Reaction (A) se atacante tiver AR jogável ─
                     ar_state = self._swap_perspective(state, "A", clear_combat=False)
@@ -933,12 +991,17 @@ class HeadlessSelfPlayLoop:
                     # Se o ataque não tinha go-again ou se os APs acabaram, Phase ARS opcional e passa a vez
                     if not has_go_again or state.get("playerAP", 0) <= 0:
                         state, active_player = self._maybe_arsenal_and_end_turn(
-                            state, active_player, mcts, trajectory, eff_training_mode, eff_use_ismcts
+                            state, active_player, mcts, trajectory, eff_training_mode, eff_use_ismcts,
+                            first_turn=(turn_swaps == 0),
                         )
+                        turn_swaps += 1
+                        turn_actions = 0
 
             else:
                 # Fallback para fases não mapeadas
-                state = self._upkeep_and_swap(state)
+                state = self._upkeep_and_swap(state, first_turn=(turn_swaps == 0))
+                turn_swaps += 1
+                turn_actions = 0
                 active_player = 2 if active_player == 1 else 1
 
         # Determinação do vencedor terminal

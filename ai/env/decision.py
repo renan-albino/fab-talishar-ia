@@ -103,6 +103,8 @@ class Decision:
         if k == 0:
             return np.zeros(0, dtype=np.float32)
         scores = np.array([float(a.teacher_score) for a in self.legal_actions], dtype=np.float32)
+        if float(np.ptp(scores)) < 1e-6:
+            return np.zeros(k, dtype=np.float32)
         temp = max(0.25, float(temperature))
         logits = (scores - scores.max()) / temp
         exp_l = np.exp(logits)
@@ -339,7 +341,7 @@ def make_action_features(
         min(max(0.0, float(pitch)) / 3.0, 1.0),
         1.0 if has_go_again else 0.0,
         1.0 if is_eq_or_ars else 0.0,
-        float(np.tanh(float(teacher_score) / 20.0)),
+        0.0,
     ], dtype=np.float32)
 
 

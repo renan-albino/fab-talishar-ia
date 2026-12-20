@@ -14,6 +14,7 @@ Melhorias de Pruning (v2):
 
 import math
 import random
+import threading
 from collections import OrderedDict
 import numpy as np
 import torch
@@ -103,6 +104,7 @@ class MCTSEngine:
         except Exception:
             cache_cap = 4096
         self._obs_cache_capacity: int = max(128, cache_cap)
+        self._obs_cache_lock = threading.Lock()
         self._obs_eval_cache: OrderedDict[bytes, Tuple[np.ndarray, float]] = OrderedDict()
         self.last_policy_k: np.ndarray = np.zeros(0, dtype=np.float32)
 
@@ -125,16 +127,20 @@ class MCTSEngine:
     def _cache_put(self, key: bytes, value: Tuple[np.ndarray, float]) -> None:
         if not key:
             return
-        self._obs_eval_cache[key] = value
-        self._obs_eval_cache.move_to_end(key)
-        while len(self._obs_eval_cache) > self._obs_cache_capacity:
-            self._obs_eval_cache.popitem(last=False)
+        with self._obs_cache_lock:
+            self._obs_eval_cache[key] = value
+            self._obs_eval_cache.move_to_end(key)
+            while len(self._obs_eval_cache) > self._obs_cache_capacity:
+                self._obs_eval_cache.popitem(last=False)
 
     def _cache_get(self, key: bytes) -> Optional[Tuple[np.ndarray, float]]:
-        if not key or key not in self._obs_eval_cache:
+        if not key:
             return None
-        self._obs_eval_cache.move_to_end(key)
-        return self._obs_eval_cache[key]
+        with self._obs_cache_lock:
+            if key not in self._obs_eval_cache:
+                return None
+            self._obs_eval_cache.move_to_end(key)
+            return self._obs_eval_cache[key]
 
     # ── API pública ────────────────────────────────────────────────
 
@@ -181,7 +187,16 @@ class MCTSEngine:
             val_uncertainty = None
             if hasattr(self.model, "predict_value_with_uncertainty"):
                 try:
-                    _, val_uncertainty = self.model.predict_value_with_uncertainty(state_vec, num_samples=4)
+                    obs = None
+                    if state is not None:
+                        from ai.env.decision import build_observation
+                        obs = build_observation(state)
+                    try:
+                        _, val_uncertainty = self.model.predict_value_with_uncertainty(
+                            state_vec, num_samples=4, observation=obs
+                        )
+                    except TypeError:
+                        _, val_uncertainty = self.model.predict_value_with_uncertainty(state_vec, num_samples=4)
                 except Exception:
                     pass
             from .ismcts import calculate_adaptive_mcts_budget

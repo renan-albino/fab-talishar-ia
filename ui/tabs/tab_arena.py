@@ -15,8 +15,8 @@ import subprocess
 import pandas as pd
 import streamlit as st
 from ai.logger import get_logs_dir
-from ui.helpers import get_cached_saved_decks, read_text_tail
-from stats_manager import get_stats_data, update_match_result
+from ui.helpers import get_cached_saved_decks, get_cached_stats_data, read_text_tail
+from stats_manager import update_match_result
 
 _PROTECTED_ARENA_LOGS = {"ismcts_decisions.jsonl", "dashboard.log", "frontend.log"}
 
@@ -107,15 +107,20 @@ def render_arena_board():
         except Exception:
             pass
 
+    max_hp = max(20 if max(h1, h2) <= 20 else 40, h1, h2)
+    safe_d1 = html.escape(str(deck1_name))
+    safe_d2 = html.escape(str(deck2_name))
+    safe_phase1 = html.escape(str(phase1))
+
     st.markdown("### 🏟️ Tabuleiro Visual da Partida")
     col_p1, col_vs, col_p2 = st.columns([4, 2, 4])
     with col_p1:
         st.markdown(f"""
         <div style="background-color: #1e293b; padding: 15px; border-radius: 10px; border-left: 6px solid #ef4444;">
-            <h4 style="margin: 0; color: #ef4444;">🔴 {deck1_name}</h4>
+            <h4 style="margin: 0; color: #ef4444;">🔴 {safe_d1}</h4>
             <p style="margin: 5px 0 0 0; font-size: 24px; font-weight: bold;">❤️ Vida: {h1} HP</p>
             <div style="background-color: #334155; border-radius: 5px; height: 10px; margin-top: 8px;">
-                <div style="background-color: #ef4444; width: {max(0, min(100, (h1/40)*100))}%; height: 10px; border-radius: 5px;"></div>
+                <div style="background-color: #ef4444; width: {max(0, min(100, (h1 / max_hp) * 100))}%; height: 10px; border-radius: 5px;"></div>
             </div>
         </div>
         """, unsafe_allow_html=True)
@@ -123,16 +128,16 @@ def render_arena_board():
         st.markdown(f"""
         <div style="text-align: center; padding: 15px;">
             <h2 style="margin: 0; color: #fbbf24;">VS</h2>
-            <span style="font-size: 12px; color: #94a3b8;">Fase: {phase1}</span>
+            <span style="font-size: 12px; color: #94a3b8;">Fase: {safe_phase1}</span>
         </div>
         """, unsafe_allow_html=True)
     with col_p2:
         st.markdown(f"""
         <div style="background-color: #1e293b; padding: 15px; border-radius: 10px; border-right: 6px solid #3b82f6;">
-            <h4 style="margin: 0; color: #3b82f6; text-align: right;">🔵 {deck2_name}</h4>
+            <h4 style="margin: 0; color: #3b82f6; text-align: right;">🔵 {safe_d2}</h4>
             <p style="margin: 5px 0 0 0; font-size: 24px; font-weight: bold; text-align: right;">❤️ Vida: {h2} HP</p>
             <div style="background-color: #334155; border-radius: 5px; height: 10px; margin-top: 8px;">
-                <div style="background-color: #3b82f6; width: {max(0, min(100, (h2/40)*100))}%; height: 10px; border-radius: 5px; margin-left: auto;"></div>
+                <div style="background-color: #3b82f6; width: {max(0, min(100, (h2 / max_hp) * 100))}%; height: 10px; border-radius: 5px; margin-left: auto;"></div>
             </div>
         </div>
         """, unsafe_allow_html=True)
@@ -224,21 +229,25 @@ def render_arena_board():
     if not sb2 or not sb2.get("main_deck_count"):
         sb2 = get_fallback_deck_info(deck2_name)
 
+    _esc = lambda v: html.escape(str(v))
+    eq1 = sb1.get("equipment", {})
+    eq2 = sb2.get("equipment", {})
+
     col_sb1, col_sb2 = st.columns(2)
     with col_sb1:
         st.markdown(f"""
         <div style="background-color: #1e293b; padding: 14px; border-radius: 8px; border-left: 4px solid #ef4444;">
-            <h5 style="margin: 0 0 10px 0; color: #f87171;">🔴 {deck1_name} ({sb1.get('hero', 'Herói')})</h5>
-            <p style="margin: 4px 0; font-size: 13px;"><b>🗃️ Deck Principal Subido:</b> <span style="color: #4ade80; font-weight: bold;">{sb1.get('main_deck_count', '-')} cartas</span></p>
-            <p style="margin: 4px 0; font-size: 13px;"><b>📦 Cartas de Fora (Sideboard):</b> <span style="color: #fbbf24; font-weight: bold;">{sb1.get('sideboard_count', '-')} cartas</span></p>
+            <h5 style="margin: 0 0 10px 0; color: #f87171;">🔴 {safe_d1} ({_esc(sb1.get('hero', 'Herói'))})</h5>
+            <p style="margin: 4px 0; font-size: 13px;"><b>🗃️ Deck Principal Subido:</b> <span style="color: #4ade80; font-weight: bold;">{_esc(sb1.get('main_deck_count', '-'))} cartas</span></p>
+            <p style="margin: 4px 0; font-size: 13px;"><b>📦 Cartas de Fora (Sideboard):</b> <span style="color: #fbbf24; font-weight: bold;">{_esc(sb1.get('sideboard_count', '-'))} cartas</span></p>
             <div style="margin-top: 8px; font-size: 12px; color: #cbd5e1;">
                 <b>🛡️ Equipamentos Selecionados:</b>
                 <ul style="margin: 4px 0 0 15px; padding: 0;">
-                    <li>👑 <b>Cabeça:</b> <code>{sb1.get('equipment', {}).get('head', '-')}</code></li>
-                    <li>🦺 <b>Peitoral:</b> <code>{sb1.get('equipment', {}).get('chest', '-')}</code></li>
-                    <li>🧤 <b>Braços:</b> <code>{sb1.get('equipment', {}).get('arms', '-')}</code></li>
-                    <li>👢 <b>Pernas:</b> <code>{sb1.get('equipment', {}).get('legs', '-')}</code></li>
-                    <li>⚔️ <b>Arma(s):</b> <code>{', '.join(sb1.get('equipment', {}).get('weapons', [])) if sb1.get('equipment', {}).get('weapons') else '-'}</code></li>
+                    <li>👑 <b>Cabeça:</b> <code>{_esc(eq1.get('head', '-'))}</code></li>
+                    <li>🦺 <b>Peitoral:</b> <code>{_esc(eq1.get('chest', '-'))}</code></li>
+                    <li>🧤 <b>Braços:</b> <code>{_esc(eq1.get('arms', '-'))}</code></li>
+                    <li>👢 <b>Pernas:</b> <code>{_esc(eq1.get('legs', '-'))}</code></li>
+                    <li>⚔️ <b>Arma(s):</b> <code>{_esc(', '.join(eq1.get('weapons', [])) if eq1.get('weapons') else '-')}</code></li>
                 </ul>
             </div>
         </div>
@@ -250,17 +259,17 @@ def render_arena_board():
     with col_sb2:
         st.markdown(f"""
         <div style="background-color: #1e293b; padding: 14px; border-radius: 8px; border-left: 4px solid #3b82f6;">
-            <h5 style="margin: 0 0 10px 0; color: #60a5fa;">🔵 {deck2_name} ({sb2.get('hero', 'Herói')})</h5>
-            <p style="margin: 4px 0; font-size: 13px;"><b>🗃️ Deck Principal Subido:</b> <span style="color: #4ade80; font-weight: bold;">{sb2.get('main_deck_count', '-')} cartas</span></p>
-            <p style="margin: 4px 0; font-size: 13px;"><b>📦 Cartas de Fora (Sideboard):</b> <span style="color: #fbbf24; font-weight: bold;">{sb2.get('sideboard_count', '-')} cartas</span></p>
+            <h5 style="margin: 0 0 10px 0; color: #60a5fa;">🔵 {safe_d2} ({_esc(sb2.get('hero', 'Herói'))})</h5>
+            <p style="margin: 4px 0; font-size: 13px;"><b>🗃️ Deck Principal Subido:</b> <span style="color: #4ade80; font-weight: bold;">{_esc(sb2.get('main_deck_count', '-'))} cartas</span></p>
+            <p style="margin: 4px 0; font-size: 13px;"><b>📦 Cartas de Fora (Sideboard):</b> <span style="color: #fbbf24; font-weight: bold;">{_esc(sb2.get('sideboard_count', '-'))} cartas</span></p>
             <div style="margin-top: 8px; font-size: 12px; color: #cbd5e1;">
                 <b>🛡️ Equipamentos Selecionados:</b>
                 <ul style="margin: 4px 0 0 15px; padding: 0;">
-                    <li>👑 <b>Cabeça:</b> <code>{sb2.get('equipment', {}).get('head', '-')}</code></li>
-                    <li>🦺 <b>Peitoral:</b> <code>{sb2.get('equipment', {}).get('chest', '-')}</code></li>
-                    <li>🧤 <b>Braços:</b> <code>{sb2.get('equipment', {}).get('arms', '-')}</code></li>
-                    <li>👢 <b>Pernas:</b> <code>{sb2.get('equipment', {}).get('legs', '-')}</code></li>
-                    <li>⚔️ <b>Arma(s):</b> <code>{', '.join(sb2.get('equipment', {}).get('weapons', [])) if sb2.get('equipment', {}).get('weapons') else '-'}</code></li>
+                    <li>👑 <b>Cabeça:</b> <code>{_esc(eq2.get('head', '-'))}</code></li>
+                    <li>🦺 <b>Peitoral:</b> <code>{_esc(eq2.get('chest', '-'))}</code></li>
+                    <li>🧤 <b>Braços:</b> <code>{_esc(eq2.get('arms', '-'))}</code></li>
+                    <li>👢 <b>Pernas:</b> <code>{_esc(eq2.get('legs', '-'))}</code></li>
+                    <li>⚔️ <b>Arma(s):</b> <code>{_esc(', '.join(eq2.get('weapons', [])) if eq2.get('weapons') else '-')}</code></li>
                 </ul>
             </div>
         </div>
@@ -305,7 +314,14 @@ def render_tab_arena(deck_options=None):
     with col_b2:
         btn_kill = st.button("🛑 Parar / Cancelar Partidas", type="secondary", use_container_width=True)
     with col_b3:
-        btn_clean = st.button("🧹 Limpar Histórico de Logs", use_container_width=True)
+        with st.popover("🧹 Limpar Histórico de Logs", use_container_width=True):
+            st.warning("⚠️ Encerra bots da Arena e apaga os logs de partidas da Arena.")
+            btn_clean = st.button(
+                "✔️ Confirmar Limpeza",
+                key="btn_confirm_clean_arena_logs",
+                type="primary",
+                use_container_width=True,
+            )
 
     logs_dir = get_logs_dir()
 
@@ -468,7 +484,7 @@ def render_tab_arena(deck_options=None):
     st.divider()
     render_arena_board()
 
-    stats_data = get_stats_data()
+    stats_data = get_cached_stats_data()
     recent = stats_data.get("recent_matches", [])
     if recent:
         st.divider()

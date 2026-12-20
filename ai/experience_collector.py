@@ -8,6 +8,7 @@ import time
 import math
 import random
 import threading
+import zlib
 import numpy as np
 import torch
 from typing import List, Tuple, Dict, Any, Optional
@@ -22,6 +23,13 @@ import contextlib
 import logging
 
 logger = logging.getLogger(__name__)
+
+
+def _hero_int(h: Any) -> int:
+    try:
+        return int(h)
+    except (TypeError, ValueError):
+        return zlib.crc32(str(h).lower().encode("utf-8")) & 0x7FFFFFFF if h else 0
 
 
 def compute_shaped_reward(
@@ -241,7 +249,7 @@ class ReplayBuffer:
         
         self.aux_delta_hp[idx] = float(aux_delta_hp)
         self.aux_turn_dmg[idx] = float(aux_turn_dmg)
-        self.hero_ids[idx] = int(hero_id)
+        self.hero_ids[idx] = _hero_int(hero_id)
         self.has_pointer_data[idx] = 0
         self.act_counts[idx] = 32
         self.teacher_policies[idx] = np.asarray(policy, dtype=np.float16)[:32]
@@ -325,11 +333,11 @@ class ReplayBuffer:
             step_delta_hp = step[4] if len(step) >= 6 else None
             step_dmg = step[5] if len(step) >= 6 else None
             if len(step) >= 7:
-                step_hero = int(step[6]) if step[6] is not None else hero_id
+                step_hero = _hero_int(step[6]) if step[6] is not None else _hero_int(hero_id)
             elif len(step) == 5:
-                step_hero = int(step[4]) if step[4] is not None else hero_id
+                step_hero = _hero_int(step[4]) if step[4] is not None else _hero_int(hero_id)
             else:
-                step_hero = hero_id
+                step_hero = _hero_int(hero_id)
 
             # Recompensa canônica unificada com annealing e alvos auxiliares KataGo
             r_term = (1.0 if p_id == winner_player_id else -1.0) if winner_player_id in (1, 2) else 0.0
@@ -748,13 +756,14 @@ class ReplayBuffer:
             ingested += len(traj)
         return ingested
 
-    def ingest_trajectories(self, trajectories_dir: str = "data/trajectories") -> int:
+    def ingest_trajectories(self, trajectories_dir: str = "data/trajectories", save_before_delete: bool = False) -> int:
         """Carrega e remove arquivos compactos de trajetória gerados concorrentemente por bots."""
         if not os.path.exists(trajectories_dir):
             return 0
         ingested = 0
         batch_indices = []
         batch_priorities = []
+        ingested_files = []
         for fname in sorted(os.listdir(trajectories_dir)):
             if fname.endswith(".npz") and not fname.endswith(".tmp.npz"):
                 fpath = os.path.join(trajectories_dir, fname)
@@ -775,7 +784,7 @@ class ReplayBuffer:
                             self.values[idx] = float(r)
                             self.aux_delta_hp[idx] = float(ad)
                             self.aux_turn_dmg[idx] = float(adm)
-                            self.hero_ids[idx] = int(hid)
+                            self.hero_ids[idx] = _hero_int(hid)
                             if ptr is not None:
                                 for key in _POINTER_KEYS:
                                     getattr(self, key)[idx] = ptr[key][j]
@@ -786,12 +795,22 @@ class ReplayBuffer:
                             self.pointer = (self.pointer + 1) % self.max_capacity
                             self.current_size = min(self.current_size + 1, self.max_capacity)
                             ingested += 1
-                    os.remove(fpath)
+                    if save_before_delete:
+                        ingested_files.append(fpath)
+                    else:
+                        os.remove(fpath)
                 except Exception as e:
                     import logging
                     logging.warning(f"[ReplayBuffer] Erro ao ingerir trajetória {fpath}: {e}")
         if batch_indices:
             self.sum_tree.update_batch(np.array(batch_indices, dtype=np.int64), np.array(batch_priorities, dtype=np.float32))
+        if save_before_delete and ingested_files:
+            self.save()
+            for fpath in ingested_files:
+                try:
+                    os.remove(fpath)
+                except OSError:
+                    pass
         return ingested
 
 
@@ -847,11 +866,11 @@ def save_trajectory_file(
         p_id = step[2]
         board_eval = step[3] if len(step) > 3 else None
         if len(step) >= 7:
-            step_hero = int(step[6]) if step[6] is not None else hero_id
+            step_hero = _hero_int(step[6]) if step[6] is not None else _hero_int(hero_id)
         elif len(step) == 5:
-            step_hero = int(step[4]) if step[4] is not None else hero_id
+            step_hero = _hero_int(step[4]) if step[4] is not None else _hero_int(hero_id)
         else:
-            step_hero = hero_id
+            step_hero = _hero_int(hero_id)
 
         r_term = (1.0 if p_id == winner_player_id else -1.0) if winner_player_id in (1, 2) else 0.0
         reward, aux_delta, aux_dmg = compute_shaped_reward(r_term, board_eval, epoch_ratio=epoch_ratio)
@@ -877,7 +896,7 @@ def save_trajectory_file(
         parsed_weights.append(max(float(w), 0.01))
         parsed_aux_delta.append(aux_delta)
         parsed_aux_dmg.append(aux_dmg)
-        parsed_hero_ids.append(int(step_hero))
+        parsed_hero_ids.append(_hero_int(step_hero))
 
     if not parsed_states:
         return ""

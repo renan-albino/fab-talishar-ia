@@ -1,0 +1,156 @@
+{
+  "name": "Ira Scarlet Revenger CC",
+  "format": "cc",
+  "cards": [
+    {
+      "identifier": "ira_scarlet_revenger",
+      "total": 1
+    },
+    {
+      "identifier": "edge_of_autumn",
+      "total": 1
+    },
+    {
+      "identifier": "balance_of_justice",
+      "total": 1
+    },
+    {
+      "identifier": "boots_of_omnis_ward",
+      "total": 1
+    },
+    {
+      "identifier": "crown_of_providence",
+      "total": 1
+    },
+    {
+      "identifier": "fyendals_spring_tunic",
+      "total": 1
+    },
+    {
+      "identifier": "nullrune_gloves",
+      "total": 1
+    },
+    {
+      "identifier": "okana_scar_wraps",
+      "total": 1
+    },
+    {
+      "identifier": "quickdodge_flexors",
+      "total": 1
+    },
+    {
+      "identifier": "stonewall_gauntlet",
+      "total": 1
+    },
+    {
+      "identifier": "bittering_thorns_red",
+      "total": 3
+    },
+    {
+      "identifier": "command_and_conquer_red",
+      "total": 3
+    },
+    {
+      "identifier": "enact_vengeance_red",
+      "total": 3
+    },
+    {
+      "identifier": "enlightened_strike_red",
+      "total": 3
+    },
+    {
+      "identifier": "fate_foreseen_red",
+      "total": 3
+    },
+    {
+      "identifier": "fiddlers_green_red",
+      "total": 3
+    },
+    {
+      "identifier": "flic_flak_red",
+      "total": 3
+    },
+    {
+      "identifier": "humble_red",
+      "total": 3
+    },
+    {
+      "identifier": "pummel_red",
+      "total": 1
+    },
+    {
+      "identifier": "seek_vengeance_red",
+      "total": 3
+    },
+    {
+      "identifier": "sigil_of_solace_red",
+      "total": 3
+    },
+    {
+      "identifier": "sink_below_red",
+      "total": 3
+    },
+    {
+      "identifier": "sirens_of_safe_harbor_red",
+      "total": 3
+    },
+    {
+      "identifier": "stoke_vengeance_red",
+      "total": 3
+    },
+    {
+      "identifier": "violent_gusto_red",
+      "total": 3
+    },
+    {
+      "identifier": "whirling_mist_blossom_yellow",
+      "total": 2
+    },
+    {
+      "identifier": "fearless_confrontation_blue",
+      "total": 2
+    },
+    {
+      "identifier": "last_ditch_effort_blue",
+      "total": 3
+    },
+    {
+      "identifier": "legacy_of_ikaru_blue",
+      "total": 3
+    },
+    {
+      "identifier": "lunging_press_blue",
+      "total": 1
+    },
+    {
+      "identifier": "poison_the_well_blue",
+      "total": 2
+    },
+    {
+      "identifier": "ripple_away_blue",
+      "total": 3
+    },
+    {
+      "identifier": "seek_vengeance_blue",
+      "total": 3
+    },
+    {
+      "identifier": "sirens_of_safe_harbor_blue",
+      "total": 3
+    },
+    {
+      "identifier": "vengeance_never_rests_blue",
+      "total": 3
+    },
+    {
+      "identifier": "warmongers_diplomacy_blue",
+      "total": 3
+    }
+  ],
+  "hero": "ira_scarlet_revenger",
+  "hero_name": "Ira, Scarlet Revenger",
+  "class": "NINJA",
+  "talents": [],
+  "is_young": false,
+  "slug": "ira"
+}

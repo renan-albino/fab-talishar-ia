@@ -213,7 +213,7 @@ def _ismcts_worker_process(
             priors, base_value = mcts._evaluate(state_vec)
 
         root = MCTSNode(prior=1.0)
-        mcts._expand(root, legal_actions, priors)
+        mcts._expand(root, legal_actions, priors, state=world_state)
 
         if training_mode and root.children:
             mcts._add_dirichlet_noise(root, len(root.children) + len(root.pending))
@@ -479,7 +479,16 @@ class ISMCTSEngine:
             val_uncertainty = None
             if hasattr(self.model, "predict_value_with_uncertainty"):
                 try:
-                    _, val_uncertainty = self.model.predict_value_with_uncertainty(state_vec, num_samples=4)
+                    obs = None
+                    if state is not None:
+                        from ai.env.decision import build_observation
+                        obs = build_observation(state)
+                    try:
+                        _, val_uncertainty = self.model.predict_value_with_uncertainty(
+                            state_vec, num_samples=4, observation=obs
+                        )
+                    except TypeError:
+                        _, val_uncertainty = self.model.predict_value_with_uncertainty(state_vec, num_samples=4)
                 except Exception:
                     pass
             num_simulations = calculate_adaptive_mcts_budget(
@@ -1021,7 +1030,7 @@ class ISMCTSEngine:
                     "opponentDiscard": next_world.get("playerDiscard", ()),
                     "playerPitch": next_world.get("opponentPitch", ()),
                     "opponentPitch": next_world.get("playerPitch", ()),
-                    "playerResources": int(next_world.get("opponentResources", 0) or 0),
+                    "playerResources": (int(next_world.get("opponentResources", 0) or 0), 0),
                     "playerPitchCount": int(next_world.get("opponentPitchCount", len(next_world.get("opponentPitch", ()))) or 0),
                     "playerAP": int(next_world.get("opponentAP", 0) or 0),
                     "activeChainLink": next_world.get("activeChainLink", ImmutableGameState({})),

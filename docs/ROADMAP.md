@@ -7,7 +7,7 @@ Este documento estabelece o direcionamento estratégico, as metas de evolução 
 ## 📌 Status Atual dos Marcos de Arquitetura & Testes
 
 - [x] **Modularização dos 9 Monólitos**: Todos os arquivos de lógica de negócio e interface decompostos em pacotes coesos abaixo de 500 linhas (`ai/bot_runtime/`, `ai/policy/`, `ai/mcts/`, `ai/training/`, `ai/env/`, `deck_manager/`, `stats/`, `ui/tabs/`).
-- [x] **Governança & ADRs**: ADR-0001 a ADR-0021 documentados em `docs/adr/`, `CONTEXT.md` com diretivas de vocabulário e domínio canônicos.
+- [x] **Governança & ADRs**: ADR-0001 a ADR-0022 documentados em `docs/adr/`, `CONTEXT.md` com diretivas de vocabulário e domínio canônicos.
 - [x] **Regras Oficiais de Combate (CR)**: Phantasm Popping (CR 7.4.4), Dominate (CR 7.4.2a), Overpower (CR 7.4.2b), Piercing (CR 8.5.21) e Intimidate (CR 8.5.8).
 - [x] **Arquitetura 2.0 (Resiliência & Alta Performance)**: Adoção do Pydantic na borda de dados, estados imutáveis $O(1)$ no Simulador/MCTS, Treino via Headless Self-Play na RAM, Profiling Ativo de VRAM/GPU e transição do atomic JSON IO para transações SQL em SQLite3. (ADR-0009)
 - [x] **Fundamentos Competitivos de FaB**: Implementação das heurísticas estratégicas do meta de alto nível (OpponentTracker de ritmo de jogo, PUCT dinâmico por $V_{\text{root}}$, timing de cadeia e Deck Damage multi-ciclo).
@@ -15,7 +15,7 @@ Este documento estabelece o direcionamento estratégico, as metas de evolução 
 - [x] **Ferramentas CLI de Automação**: Utilitários operacionais em `.agents/skills/automated-tasks/scripts/` (`validate_decks.py`, `benchmark_mcts.py`, `healthcheck_talishar.py`, `run_smoke_tests.py`, `diagnose_sim2real.py` e `run_headless_tournament.py`) e suíte periódica `scripts/run_test_health_suite.py`.
 - [x] **Rede Neural v2 (FaBCardTransformerNetwork - ADR-0007)**: Substituição completa do antigo MLP de 192 entradas por arquitetura Transformer com Self/Cross-Attention (4x dim_feedforward), alvos auxiliares KataGo e embeddings densos em $O(1)$.
 - [x] **Compreensão Semântica Genérica de Arena**: Extração automatizada de 5.424 cartas (`data/fab_cards_db.json`) e 5.290 cartas semânticas (`data/fab_card_semantics.json`), percepção holística de ameaças de arena e poda adaptativa sem hardcodes nominais (incluindo regra dinâmica aggro/combo via DB).
-- [x] **Consolidação e Higienização da Suíte de Testes**: Eliminação de testes redundantes, isolamento hermético em `tests/conftest.py` (`FAB_LOGS_DIR`, `FAB_CHECKPOINT_DIR`, `FAB_REPLAY_BUFFER_PATH`, frozen `SETTINGS`) e padronização semântica de arquivos, totalizando 615 testes canônicos robustos e centralizados em `PROJECT_ROOT`.
+- [x] **Consolidação e Higienização da Suíte de Testes**: Eliminação de testes redundantes, isolamento hermético em `tests/conftest.py` (`FAB_LOGS_DIR`, `FAB_CHECKPOINT_DIR`, `FAB_REPLAY_BUFFER_PATH`, frozen `SETTINGS`) e padronização semântica de arquivos, totalizando 628 testes canônicos robustos e centralizados em `PROJECT_ROOT`.
 - [x] **Validador Pré-Push & CI Local Incremental**: Script `scripts/verify_ci.sh` e hook `pre-push` que replica localmente 100% da esteira do GitHub Actions (Pytest, ISMCTS dry-run, template diff e Vite build) com detecção inteligente de diffs (economizando tempo em builds do Vite e testes de docs).
 - [x] **Busca Rápida & Prevenção de Grep Cego**: Ferramenta `scripts/fast_search.py` com poda automática de pastas pesadas e diretivas em `.agents/rules/search_guidelines.md` e `AGENTS.template.md`.
 - [x] **Sincronização Upstream & Changelog Automatizado**: Sincronização automatizada com repositórios oficiais do Talishar (`prepare_environment.py --update-upstream` e `start.sh --update`), reaplicação de patches da IA e rastreamento de versões em `docs/talishar_upstream_changelog.md`.
@@ -48,6 +48,7 @@ Este documento estabelece o direcionamento estratégico, as metas de evolução 
 - [x] **Passo 7 (Self-Play League Daemon & SPRT Calibrado)**: Flags `--league-daemon`, `--sprt-max-pairs` (default 24), `--sprt-interval-epochs` e `--curriculum` em `ai/training/orchestrator.py`, promoção/rollback atômico de checkpoints (`atomic_torch_save`), estado de treino em `trainer_state.pt` e ELO headless em SQLite.
 - [x] **Passo 8 (Curriculum Learning & Torneios Reais)**: Pesos dinâmicos em `RoundRobinMatchupEngine` (`deck_weights` via `stats/recommendations.py` e `canonicalize_deck_name`), `TournamentManager` carregando o checkpoint treinado (40 HP CC / 20 HP Blitz) e leitura de resultados via SQLite.
 - [x] **Passo 9 (Inferência em Lote Pointer, Headless 5 Fases & Filtro CC Completo)**: Batching `forward_pointer` / `evaluate_decision` / `predict_observation_values` em `ThreadBatchedEvaluator` e `BatchedInferenceServer`/`RemoteModelProxy`, `HeadlessSelfPlayLoop` com `training_mode`, `use_ismcts`, `seed`, `DR`/`AR`/`ARS`, durabilidade de equipamentos e 1 uso/turno de armas, coaching contrafactual Bot+Humano na GUI (`{room}_coaching.json` + painel Shadow Mode) e sincronização oficial dos 27 Living Legends e banlist CC em `deck_manager/`. (615 testes unitários no pytest).
+- [x] **Auditoria de Fidelidade do Pipeline RL, Sim2Real & Higiene (628 Testes - ADR-0022)**: Persistência de `_hero_int` em Sim2Real e `assimilation.py` crash-safe (`save_before_delete=True`, sem deadlock de `file_lock`), `HeadlessSelfPlayLoop` com compra CR 4.4.3f (exceção Turno 0), mascaramento de `opponentHand`, bloqueio multi-carta na Phase B (Dominate/Overpower/equipamentos) e RNG thread-local, remoção do vazamento `act_features[7] = 0.0` e da KL uniforme degenerada, MC Dropout thread-safe (`F.dropout(..., training=True)`), `_obs_cache_lock`, cast `.float()` sobre `float16`, `playerResources` tupla em `def_state`, correção de winrate no `Dynamic Rule Tuner`, annealing de $\beta$ via `epoch_ratio` no PER, Golden Puzzles vivos e correções de UI/Talishar-FE (`ChessAdvantageTracker.tsx`, `chat_badges.py`, `@st.fragment`, confirmação e `html.escape`) (`tests/test_audit_regressions.py`, 628 testes unitários no pytest).
 
 ---
 
@@ -70,7 +71,9 @@ $$\text{Cobertura Global} = \frac{\text{Linhas Executadas pelos Testes}}{\text{T
 | **Sprints 0, 1 e 2: 1-Ply Memoized MCTS, Vetorização PER e Throughput** | 564 testes | 6.620 / 8.780 | 2.160 | 75,4% | 98% |
 | **Sprint 3: Headless Arena, Suíço Oficial e Self-Play League** | 569 testes | 6.675 / 8.780 | 2.105 | 76,0% | 98% |
 | **Sprint 4: Sideboard Data-Driven & Incerteza Bayesiana (ADR-0019)** | 574 testes | 6.735 / 8.780 | 2.045 | 76,7% | 98% |
-| **Auditoria Holística, Multi-Tick Sim2Real & Isolamento (ADR-0020 - Atual)** | **581 testes** | **6.810 / 8.820** | **2.010** | **77,2%** | **99%** |
+| **Auditoria Holística, Multi-Tick Sim2Real & Isolamento (ADR-0020)** | 581 testes | 6.810 / 8.820 | 2.010 | 77,2% | 99% |
+| **Arquitetura Pointer, Single-Tree IS-MCTS & Passos 6–9 (ADR-0021)** | 615 testes | — | — | — | 99% |
+| **Auditoria de Fidelidade RL, Sim2Real & Higiene (ADR-0022 - Atual)** | **628 testes** | — | — | — | **99%** |
 
 ---
 
@@ -130,7 +133,7 @@ Distribuição das 2.010 Linhas Faltantes (Miss):
 
 ```mermaid
 graph LR
-    A["Estado Atual: 77,2% (581 testes - ADR-0020)"] --> B["Passo 6: ~92%+ (UI Streamlit AppTest)"]
+    A["Estado Atual: 628 testes (ADR-0022)"] --> B["Passo 6: UI Streamlit AppTest (Concluído)"]
     B --> C["Passo 7: Self-Play League Daemon (Gating >= 55% WR)"]
     C --> D["Passo 8: Curriculum Learning (Matchups < 45% WR)"]
     D --> E["Passo 9: Inferência Distribuída (Actor-Evaluator IPC)"]

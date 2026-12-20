@@ -201,7 +201,6 @@ class KassaiStrategy(WarriorStrategy):
     e ativação da habilidade de herói para geração de Gold no acerto de arma.
     """
 
-    @lru_cache(maxsize=1024)
     def evaluate_attack_card(self, card_name: str, power: int, cost: int, has_go_again: bool, pitch: int) -> float:
         score = super().evaluate_attack_card(card_name, power, cost, has_go_again, pitch)
         c_low = card_name.lower()
@@ -233,7 +232,6 @@ class HalaStrategy(WarriorStrategy):
     Evita passar turnos jogando curas passivas (Sigil of Solace) quando pode atacar.
     """
 
-    @lru_cache(maxsize=1024)
     def evaluate_attack_card(self, card_name: str, power: int, cost: int, has_go_again: bool, pitch: int) -> float:
         score = super().evaluate_attack_card(card_name, power, cost, has_go_again, pitch)
         c_low = card_name.lower()

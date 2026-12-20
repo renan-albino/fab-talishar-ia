@@ -111,8 +111,8 @@ def _fetch_deck_match_metrics(deck_name: str) -> Dict[str, Any]:
                     turns,
                     CASE WHEN p1_deck = ? COLLATE NOCASE OR p1_deck = ? COLLATE NOCASE THEN p1_health ELSE p2_health END as my_hp,
                     CASE WHEN p1_deck = ? COLLATE NOCASE OR p1_deck = ? COLLATE NOCASE THEN p2_health ELSE p1_health END as opp_hp,
-                    CASE WHEN ((p1_deck = ? COLLATE NOCASE OR p1_deck = ? COLLATE NOCASE) AND (winner LIKE '%Bot 1%' OR winner LIKE '%Humano%')) OR 
-                              ((p2_deck = ? COLLATE NOCASE OR p2_deck = ? COLLATE NOCASE) AND winner LIKE '%Bot 2%') THEN 1 ELSE 0 END as won
+                    CASE WHEN ((p1_deck = ? COLLATE NOCASE OR p1_deck = ? COLLATE NOCASE) AND (winner LIKE 'Jogador 1%' OR winner LIKE '%Bot 1%' OR winner LIKE '%Humano%')) OR 
+                              ((p2_deck = ? COLLATE NOCASE OR p2_deck = ? COLLATE NOCASE) AND (winner LIKE 'Jogador 2%' OR winner LIKE '%Bot 2%' OR winner LIKE 'Bot AI%')) THEN 1 ELSE 0 END as won
                 FROM match_history
                 WHERE (p1_deck = ? COLLATE NOCASE OR p1_deck = ? COLLATE NOCASE OR 
                        p2_deck = ? COLLATE NOCASE OR p2_deck = ? COLLATE NOCASE)

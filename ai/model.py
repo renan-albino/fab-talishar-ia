@@ -368,7 +368,8 @@ class FaBCardTransformerNetwork(nn.Module):
                 value = float(val.cpu().item())
             return probs, value
         finally:
-            self.train(was_training)
+            if was_training:
+                self.train(True)
 
     def predict_observation_values(
         self,
@@ -398,7 +399,8 @@ class FaBCardTransformerNetwork(nn.Module):
                 vals = self.value_head(self.value_dropout(fused)).squeeze(-1).cpu().tolist()
                 return [float(vals)] if isinstance(vals, (int, float)) else [float(v) for v in vals]
         finally:
-            self.train(was_training)
+            if was_training:
+                self.train(True)
 
     def _encode_fused(self, x: torch.Tensor) -> torch.Tensor:
         batch_size = x.shape[0]
@@ -514,41 +516,51 @@ class FaBCardTransformerNetwork(nn.Module):
         state_vector: np.ndarray,
         num_samples: int = 8,
         device: Optional[str] = None,
+        observation: Optional[Any] = None,
     ) -> Tuple[float, float]:
         """
         Estima o valor esperado e a incerteza epistêmica (desvio padrão sigma) do estado
-        utilizando Monte Carlo Dropout (Gal & Ghahramani, 2016).
+        utilizando Monte Carlo Dropout (Gal & Ghahramani, 2016) sem mutar flags `.training`.
         Retorna (mean_value, uncertainty_sigma).
         """
+        dev = torch.device(device) if device else self.slot_zones.device
+        drop_p = float(getattr(self.value_dropout, "p", 0.15))
+
+        if observation is not None and hasattr(self, "encode_observation_tokens"):
+            with torch.no_grad():
+                t_ids = torch.from_numpy(np.asarray(observation.token_card_ids)).to(dev)
+                t_zones = torch.from_numpy(np.asarray(observation.token_zones)).to(dev)
+                t_owners = torch.from_numpy(np.asarray(observation.token_owners)).to(dev)
+                t_scalars = torch.from_numpy(np.asarray(observation.token_scalars, dtype=np.float32)).to(dev)
+                g_vec = torch.from_numpy(np.asarray(observation.global_vec, dtype=np.float32)).to(dev)
+                if t_ids.dim() == 1:
+                    t_ids = t_ids.unsqueeze(0)
+                    t_zones = t_zones.unsqueeze(0)
+                    t_owners = t_owners.unsqueeze(0)
+                    t_scalars = t_scalars.unsqueeze(0)
+                    g_vec = g_vec.unsqueeze(0)
+                _, fused = self.encode_observation_tokens(t_ids, t_zones, t_owners, t_scalars, g_vec)
+                if num_samples <= 1:
+                    return float(self.value_head(fused).squeeze(-1).item()), 0.0
+                vals = self.value_head(F.dropout(fused.expand(num_samples, -1), p=drop_p, training=True))
+                vals_sq = vals.squeeze(-1)
+                return float(vals_sq.mean().item()), float(vals_sq.std(unbiased=True).item())
+
         if num_samples <= 1:
             _, val = self.predict_state(state_vector, device=device)
             return val, 0.0
 
-        dev = torch.device(device) if device else self.slot_zones.device
-        was_training = self.training
-        was_val_dropout_training = self.value_dropout.training
-
-        # Mantém o modelo geral e normalizações determinísticos,
-        # ativando exclusivamente o dropout estocástico na cabeça de valor.
-        self.eval()
-        self.value_dropout.train(True)
-
-        try:
-            with torch.no_grad():
-                arr = np.asarray(state_vector, dtype=np.float32)
-                x = torch.from_numpy(arr if arr.ndim == 2 else np.expand_dims(arr, 0)).to(dev)
-                if "forward" in self.__dict__:
-                    _, vals = self(x.repeat(num_samples, 1))
-                else:
-                    fused = self._encode_fused(x)
-                    vals = self.value_head(self.value_dropout(fused.expand(num_samples, -1)))
-                vals_sq = vals.squeeze(-1)
-                mean_val = float(vals_sq.mean().item())
-                sigma = float(vals_sq.std(unbiased=True).item()) if num_samples > 1 else 0.0
-        finally:
-            self.value_dropout.train(was_val_dropout_training)
-            if was_training:
-                self.train(True)
+        with torch.no_grad():
+            arr = np.asarray(state_vector, dtype=np.float32)
+            x = torch.from_numpy(arr if arr.ndim == 2 else np.expand_dims(arr, 0)).to(dev)
+            if "forward" in self.__dict__:
+                _, vals = self(x.repeat(num_samples, 1))
+            else:
+                fused = self._encode_fused(x)
+                vals = self.value_head(F.dropout(fused.expand(num_samples, -1), p=drop_p, training=True))
+            vals_sq = vals.squeeze(-1)
+            mean_val = float(vals_sq.mean().item())
+            sigma = float(vals_sq.std(unbiased=True).item())
 
         return mean_val, sigma
 

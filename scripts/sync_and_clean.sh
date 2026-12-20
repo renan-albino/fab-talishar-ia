@@ -103,6 +103,7 @@ function uninstall_hook() {
 }
 
 # Tratamento de argumentos
+CHECK_ONLY=false
 if [ "$1" == "--help" ] || [ "$1" == "-h" ]; then
     show_help
     exit 0
@@ -110,36 +111,52 @@ elif [ "$1" == "--install-hook" ]; then
     install_hook
 elif [ "$1" == "--uninstall-hook" ]; then
     uninstall_hook
+elif [ "$1" == "--check-only" ]; then
+    CHECK_ONLY=true
 fi
 
 print_banner
+if [ "$CHECK_ONLY" == "true" ]; then
+    echo -e "${YELLOW}[MODO --check-only] Pulando limpeza destrutiva, exportação de templates e git add.${NC}"
+fi
 
 # 1. Encerrar processos de bots residuais
-echo -e "${BLUE}[1/5] Encerrando processos de bots residuais...${NC}"
-pkill -9 -f "bot_client.py" 2>/dev/null || true
-echo -e "${GREEN}[OK] Processos de teste finalizados.${NC}"
+if [ "$CHECK_ONLY" == "true" ]; then
+    echo -e "${YELLOW}[1/7] [check-only] Pulando encerramento de processos de bots.${NC}"
+else
+    echo -e "${BLUE}[1/7] Encerrando processos de bots residuais...${NC}"
+    pkill -9 -f "bot_client.py" 2>/dev/null || true
+    echo -e "${GREEN}[OK] Processos de teste finalizados.${NC}"
+fi
 
 # 2. Limpar logs temporários de partidas e testes
-echo -e "${BLUE}[2/5] Limpando arquivos de logs e partidas de teste...${NC}"
-if [ -d "logs" ]; then
-    rm -f logs/*Test* logs/*Treino* logs/test_* logs/Human_vs_Bot_* 2>/dev/null || true
-    rm -f logs/*_debug.log logs/*_terminal.log logs/*_match_feed.log logs/*_summary.log 2>/dev/null || true
-    rm -f logs/*_game_id.txt logs/*_p2_ready.txt logs/*_host_deck.txt logs/*_join_deck.txt 2>/dev/null || true
-    rm -f logs/*_Bot*.json 2>/dev/null || true
-    echo -e "${GREEN}[OK] Diretório logs/ higienizado (preservando logs de sistema).${NC}"
+if [ "$CHECK_ONLY" == "true" ]; then
+    echo -e "${YELLOW}[2/7] [check-only] Pulando limpeza de logs.${NC}"
+else
+    echo -e "${BLUE}[2/7] Limpando arquivos de logs e partidas de teste...${NC}"
+    if [ -d "logs" ]; then
+        rm -f logs/*Test* logs/*Treino* logs/test_* logs/Human_vs_Bot_* 2>/dev/null || true
+        rm -f logs/*_debug.log logs/*_terminal.log logs/*_match_feed.log logs/*_summary.log 2>/dev/null || true
+        rm -f logs/*_game_id.txt logs/*_p2_ready.txt logs/*_host_deck.txt logs/*_join_deck.txt 2>/dev/null || true
+        rm -f logs/*_Bot*.json 2>/dev/null || true
+        echo -e "${GREEN}[OK] Diretório logs/ higienizado (preservando logs de sistema).${NC}"
+    fi
 fi
 
 # 3. Exportar arquivos ativos do Backend e Frontend para setup_templates/
-echo -e "${BLUE}[3/5] Sincronizando modificações com setup_templates/...${NC}"
 PY_BIN="./venv/bin/python"
 if [ ! -f "$PY_BIN" ]; then
     PY_BIN="python3"
 fi
-
-$PY_BIN scripts/prepare_environment.py --export-templates
+if [ "$CHECK_ONLY" == "true" ]; then
+    echo -e "${YELLOW}[3/7] [check-only] Pulando exportação para setup_templates/.${NC}"
+else
+    echo -e "${BLUE}[3/7] Sincronizando modificações com setup_templates/...${NC}"
+    $PY_BIN scripts/prepare_environment.py --export-templates
+fi
 
 # 4. Validar sintaxe Python de todos os scripts
-echo -e "${BLUE}[4/5] Validando sintaxe do código Python...${NC}"
+echo -e "${BLUE}[4/7] Validando sintaxe do código Python...${NC}"
 $PY_BIN -m py_compile *.py ai/*.py ai/common/*.py ai/policy/*.py ai/mcts/*.py ai/training/*.py ai/hero_strategies/*.py ai/bot_runtime/*.py ai/env/*.py deck_manager/*.py stats/*.py ui/*.py ui/tabs/*.py scripts/*.py .agents/skills/automated-tasks/scripts/*.py tests/*.py
 echo -e "${GREEN}[OK] Sintaxe de todos os módulos Python validada sem erros!${NC}"
 
@@ -170,10 +187,14 @@ if command -v git &>/dev/null && [ -d ".git" ]; then
 fi
 
 # 7. Adicionar setup_templates/ ao stage do Git se dentro de repositório
-echo -e "${BLUE}[7/7] Atualizando staging do Git com templates sincronizados...${NC}"
-if command -v git &>/dev/null && [ -d ".git" ]; then
-    git add setup_templates/
-    echo -e "${GREEN}[OK] setup_templates/ adicionado ao stage do Git.${NC}"
+if [ "$CHECK_ONLY" == "true" ]; then
+    echo -e "${YELLOW}[7/7] [check-only] Pulando git add setup_templates/.${NC}"
+else
+    echo -e "${BLUE}[7/7] Atualizando staging do Git com templates sincronizados...${NC}"
+    if command -v git &>/dev/null && [ -d ".git" ]; then
+        git add setup_templates/
+        echo -e "${GREEN}[OK] setup_templates/ adicionado ao stage do Git.${NC}"
+    fi
 fi
 
 echo ""

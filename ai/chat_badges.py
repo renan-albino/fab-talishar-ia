@@ -73,7 +73,8 @@ def format_attack_chat_message(
 
 def format_html_line(text: str, highlight: bool = False, bg_color: str = "#1e293b", text_color: str = "#38bdf8") -> str:
     """Gera a linha HTML para injeção no log de chat do Talishar."""
+    safe_text = text.replace("<code>", "<b>").replace("</code>", "</b>")
     if highlight:
-        return f"<div style='background:{bg_color};border-left:4px solid {text_color};padding:3px 6px;margin:2px 0;border-radius:4px;color:{text_color};font-size:12px;'>{text}</div>"
+        return f"<span style='display:block;background:{bg_color};border-left:4px solid {text_color};padding:3px 6px;margin:2px 0;border-radius:4px;color:{text_color};font-size:12px;'>{safe_text}</span>"
     else:
-        return f"<span style='color:{text_color};font-weight:600;'>{text}</span>"
+        return f"<span style='color:{text_color};font-weight:600;'>{safe_text}</span>"

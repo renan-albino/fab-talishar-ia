@@ -54,10 +54,20 @@ def select_defense_blocks(engine: Any, state: dict, value_uncertainty: Optional[
         and int(state.get("turnPlayer", 1)) != int(state.get("playerID", 2))
     )
 
+    # Phantasm (CR 7.4.4): Ataque de Ilusionista destruído por defensor não-ilusionista com 6+ poder
+    has_phantasm = arena_ctx.has_active_phantasm or bool(
+        active_chain.get("phantasm")
+        or active_chain.get("hasPhantasm")
+        or state.get("phantasm")
+        or "phantasm" in incoming_name
+        or "phantasm" in incoming_text
+        or "phantasm" in str(active_chain.get("keywords", [])).lower()
+    )
+
     is_fatal = (my_hp - opp_power) <= 0
     from .on_hit_evaluator import estimate_on_hit_value
     on_hit_ev = estimate_on_hit_value(incoming_name, state)
-    if not is_fatal and my_hp > 4 and on_hit_ev > 0 and not is_ally_incoming and not is_first_turn_of_game:
+    if not is_fatal and my_hp > 4 and on_hit_ev > 0 and not is_ally_incoming and not is_first_turn_of_game and not has_phantasm:
         import math
         cards_needed = math.ceil(opp_power / 3.0)
         offensive_value_lost = cards_needed * 3.5
@@ -83,16 +93,6 @@ def select_defense_blocks(engine: Any, state: dict, value_uncertainty: Optional[
     )
 
     # ── Palavras-chave Oficiais de Combate e Evasão da Arena ────────
-    # Phantasm (CR 7.4.4): Ataque de Ilusionista destruído por defensor não-ilusionista com 6+ poder
-    has_phantasm = arena_ctx.has_active_phantasm or bool(
-        active_chain.get("phantasm")
-        or active_chain.get("hasPhantasm")
-        or state.get("phantasm")
-        or "phantasm" in incoming_name
-        or "phantasm" in incoming_text
-        or "phantasm" in str(active_chain.get("keywords", [])).lower()
-    )
-
     # Dominate (CR 7.4.2a): Não pode ser defendido por mais de 1 carta da mão
     has_dominate = arena_ctx.has_active_dominate or bool(
         active_chain.get("dominate")

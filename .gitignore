@@ -57,6 +57,7 @@ deck.json
 
 # Agentes
 .gemini/
+graphify-out/cache/
 
 AGENTS.md
 !AGENTS.template.md

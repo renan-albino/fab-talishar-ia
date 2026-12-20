@@ -12,7 +12,7 @@ import streamlit as st
 from ui.helpers import (
     get_orchestrator,
     get_suggested_training_profile,
-    get_stats_data,
+    get_cached_stats_data,
     get_cached_saved_decks,
     get_gpu_info,
     get_replay_buffer_sample_count,
@@ -352,16 +352,28 @@ def render_tab_training(deck_options=None, gpu_available=None, be_running=None):
                 orchestrator.save_metrics(save_checkpoint=True)
                 st.toast("Checkpoint manual e Replay Buffer salvos!", icon="💾")
 
-        if st.button("🧹 Limpar Partidas Acumuladas (`Talishar/Games/`)", use_container_width=True):
-            from scripts.manage_state import clean_training_state
-            clean_training_state(
-                backup=False,
-                include_buffer=False,
-                include_metrics=False,
-                include_sim2real=False,
-                include_games=True,
-            )
-            st.toast("Partidas acumuladas em Talishar/Games/ limpas!", icon="🧹")
+        with st.popover(
+            "🧹 Limpar Partidas Acumuladas (`Talishar/Games/`)",
+            use_container_width=True,
+            disabled=orchestrator.is_running,
+        ):
+            st.warning("⚠️ Remove os arquivos de partidas acumuladas em `Talishar/Games/`.")
+            if st.button(
+                "✔️ Confirmar Limpeza de Partidas",
+                key="btn_confirm_clean_games",
+                type="primary",
+                use_container_width=True,
+                disabled=orchestrator.is_running,
+            ):
+                from scripts.manage_state import clean_training_state
+                clean_training_state(
+                    backup=False,
+                    include_buffer=False,
+                    include_metrics=False,
+                    include_sim2real=False,
+                    include_games=True,
+                )
+                st.toast("Partidas acumuladas em Talishar/Games/ limpas!", icon="🧹")
 
         if st.button("🗑️ Limpar Replay Buffer", use_container_width=True):
             st.session_state.confirm_clear_buffer = True
@@ -419,7 +431,7 @@ def render_tab_training(deck_options=None, gpu_available=None, be_running=None):
         display_samples = max(real_samples, orchestrator.stats.get("samples_collected", 0))
         st_m2.metric("Amostras no Replay Buffer", f"{display_samples:,} / {max_cap:,}")
         st_m3.metric("Policy Loss (Ação)", orchestrator.stats.get("policy_loss", 0.0))
-        st_m4.metric("Value Loss (Vitória MSE)", orchestrator.stats.get("value_loss", 0.0))
+        st_m4.metric("Value Loss (Huber / Smooth L1)", orchestrator.stats.get("value_loss", 0.0))
 
         # Histórico de Loss
         history = orchestrator.stats.get("history", [])
@@ -437,12 +449,35 @@ def render_tab_training(deck_options=None, gpu_available=None, be_running=None):
                     df_hist = df_hist.set_index("epoch")
                     col_map = {
                         "policy_loss": "Policy Loss",
-                        "value_loss": "Value MSE Loss",
+                        "value_loss": "Value Loss (Huber / Smooth L1)",
                         "total_loss": "Total Loss",
                     }
                     df_hist = df_hist.rename(columns=col_map)
                     if not df_hist.empty and df_hist.shape[0] > 1:
                         st.line_chart(df_hist)
+
+                aux_cols = [c for c in ["entropy", "value_mean", "lr"] if c in df_raw.columns]
+                if aux_cols and "epoch" in df_raw.columns:
+                    df_aux = df_raw[["epoch"] + aux_cols].dropna(subset=["epoch"])
+                    df_aux = df_aux.replace([np.inf, -np.inf], np.nan).dropna(how="all", subset=aux_cols)
+                    if not df_aux.empty:
+                        df_aux = df_aux.drop_duplicates(subset=["epoch"]).sort_values("epoch")
+                        last_row = df_aux.iloc[-1]
+                        aux_m_cols = st.columns(len(aux_cols))
+                        aux_labels = {"entropy": "Policy Entropy", "value_mean": "Value Mean", "lr": "Learning Rate"}
+                        for idx, col_name in enumerate(aux_cols):
+                            val = float(last_row[col_name]) if pd.notna(last_row[col_name]) else 0.0
+                            fmt = f"{val:.2e}" if col_name == "lr" else f"{val:.4f}"
+                            aux_m_cols[idx].metric(aux_labels[col_name], fmt)
+                        plot_aux = [c for c in ["entropy", "value_mean"] if c in df_aux.columns]
+                        if plot_aux and df_aux.shape[0] > 1:
+                            if len(df_aux) > 100:
+                                step = max(1, len(df_aux) // 100)
+                                df_aux = pd.concat([df_aux.iloc[::step], df_aux.iloc[[-1]]]).drop_duplicates(subset=["epoch"])
+                            st.line_chart(
+                                df_aux.set_index("epoch")[plot_aux].rename(columns=aux_labels),
+                                height=180,
+                            )
             except Exception as e:
                 st.caption(f"Aguardando dados numéricos para o gráfico de perda ({e}).")
 
@@ -452,7 +487,7 @@ def render_tab_training(deck_options=None, gpu_available=None, be_running=None):
         st.code(last_sum)
 
         # Histórico Recente de Confrontos (movido para aba GPU)
-        stats_data = get_stats_data()
+        stats_data = get_cached_stats_data()
         recent = stats_data.get("recent_matches", [])
         if recent:
             st.markdown("#### 📜 Histórico Recente de Confrontos (Treino)")

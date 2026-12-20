@@ -115,10 +115,11 @@ def _run_assimilation_job(room_id: str, bot_player_id: int, winner_id: int):
         dev = get_device()
         buffer = get_global_buffer(SETTINGS.buffer_capacity)
 
+        ingested = 0
         trajectories_dir = os.path.join(DATA_DIR, "trajectories")
         if os.path.exists(trajectories_dir):
             try:
-                buffer.ingest_trajectories(trajectories_dir)
+                ingested = buffer.ingest_trajectories(trajectories_dir, save_before_delete=True)
             except Exception as e:
                 logger.warning(f"[Assimilation] Falha ao ingerir trajetórias: {e}")
 
@@ -234,15 +235,17 @@ def _run_assimilation_job(room_id: str, bot_player_id: int, winner_id: int):
 
             last_loss = float(total_loss.item())
 
+        if ingested > 0:
+            buffer.save()
+
         # Salva o checkpoint atualizado atomicamente
         ckpt_path = os.path.join(DATA_DIR, "model_latest.pt")
         os.makedirs(os.path.dirname(ckpt_path) or ".", exist_ok=True)
-        with file_lock(ckpt_path, timeout=5.0):
-            atomic_torch_save(model.state_dict(), ckpt_path)
+        atomic_torch_save(model.state_dict(), ckpt_path)
 
-            # Save to both paths so bot and orchestrator both see updated weights
-            os.makedirs(os.path.dirname(teacher_ckpt) or ".", exist_ok=True)
-            atomic_torch_save(model.state_dict(), teacher_ckpt)
+        # Save to both paths so bot and orchestrator both see updated weights
+        os.makedirs(os.path.dirname(teacher_ckpt) or ".", exist_ok=True)
+        atomic_torch_save(model.state_dict(), teacher_ckpt)
 
         logger.info(f"[Assimilation] ✓ Assimilação concluída! {steps} passos de treino. Loss final: {last_loss:.4f}")
 
@@ -251,9 +254,9 @@ def _run_assimilation_job(room_id: str, bot_player_id: int, winner_id: int):
             gamelog_path = os.path.join(BASE_DIR, "Talishar", "Games", str(room_id), "gamelog.txt")
             if os.path.exists(gamelog_path):
                 done_msg = (
-                    f"<div style='background:#14532d;border-left:4px solid #4ade80;padding:3px 6px;margin:2px 0;border-radius:4px;color:#4ade80;font-size:12px;'>"
+                    f"<span style='display:block;background:#14532d;border-left:4px solid #4ade80;padding:3px 6px;margin:2px 0;border-radius:4px;color:#4ade80;font-size:12px;'>"
                     f"✅ <b>[ASSIMILAÇÃO CONCLUÍDA!]</b> {steps} passos de treino finalizados (Loss: {last_loss:.4f}). "
-                    f"Pesos de decisão atualizados com sucesso em <code>model_latest.pt</code>!</div>\n"
+                    f"Pesos de decisão atualizados com sucesso em <b>model_latest.pt</b>!</span>\n"
                 )
                 with open(gamelog_path, "a", encoding="utf-8") as gf:
                     gf.write(done_msg)

@@ -1,18 +1,22 @@
 import React, { useMemo } from 'react';
 import { useAppSelector } from 'app/Hooks';
 import { RootState } from 'app/Store';
+import useSetting from 'hooks/useSetting';
+import { IS_STREAMER_MODE } from 'features/options/constants';
 import styles from './ChessAdvantageTracker.module.css';
 
 export default function ChessAdvantageTracker() {
-  const amIPlayerOne = useAppSelector(
-    (state: RootState) => state.game.gameInfo.playerID === 1
-  );
-
   const p1 = useAppSelector((state: RootState) => state.game.playerOne);
   const p2 = useAppSelector((state: RootState) => state.game.playerTwo);
+  const isReplay = useAppSelector(
+    (state: RootState) => state.game.gameInfo.isReplay ?? false
+  );
+  const isStreamerMode =
+    String(useSetting({ settingName: IS_STREAMER_MODE })?.value) === '1';
+  const hideOpponentName = isStreamerMode && !isReplay;
 
-  const myPlayer = amIPlayerOne ? p1 : p2;
-  const oppPlayer = amIPlayerOne ? p2 : p1;
+  const myPlayer = p1;
+  const oppPlayer = p2;
 
   const myHealth = Number(myPlayer?.Health ?? 40);
   const oppHealth = Number(oppPlayer?.Health ?? 40);
@@ -24,7 +28,9 @@ export default function ChessAdvantageTracker() {
   const oppArsenalCount = Array.isArray(oppPlayer?.Arsenal) ? oppPlayer.Arsenal.length : 0;
 
   const myName = String(myPlayer?.Name || 'Você');
-  const oppName = String(oppPlayer?.Name || 'Bot AI');
+  const oppName = hideOpponentName
+    ? 'Opponent'
+    : String(oppPlayer?.Name || 'Bot AI');
 
   const { evalScore, myPercent, oppPercent, evalLabel, evalBadgeClass } = useMemo(() => {
     const hpDelta = myHealth - oppHealth;
@@ -71,6 +77,10 @@ export default function ChessAdvantageTracker() {
     };
   }, [myHealth, oppHealth, myHandCount, oppHandCount, myArsenalCount, oppArsenalCount]);
 
+  if (myPlayer?.Health === undefined && oppPlayer?.Health === undefined) {
+    return null;
+  }
+
   return (
     <div className={styles.trackerContainer}>
       <div className={styles.headerRow}>
@@ -87,7 +97,14 @@ export default function ChessAdvantageTracker() {
         </div>
       </div>
 
-      <div className={styles.barWrapper}>
+      <div
+        className={styles.barWrapper}
+        role="progressbar"
+        aria-valuenow={myPercent}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-label="Vantagem tática"
+      >
         <div
           className={styles.playerBar}
           style={{ width: `${myPercent}%` }}

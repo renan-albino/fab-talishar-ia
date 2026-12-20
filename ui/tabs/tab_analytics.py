@@ -111,12 +111,14 @@ def render_stats_leaderboard():
             deck_to_del = st.selectbox("🗑️ Selecionar Deck para Limpar do Ranking:", df_dstats["deck_name"].tolist(), key="del_deck_stat_sel")
         with col_del2:
             st.write("")
-            if st.button("❌ Remover Deck do Ranking", use_container_width=True):
-                if deck_to_del:
-                    delete_deck_stat(deck_to_del)
-                    get_cached_stats_data.clear()
-                    st.toast(f"Estatísticas do deck '{deck_to_del}' removidas!", icon="🗑️")
-                    st.rerun() if hasattr(st, "rerun") else st.experimental_rerun()
+            with st.popover("❌ Remover Deck do Ranking", use_container_width=True):
+                st.warning(f"⚠️ Remover **{deck_to_del}** da tabela `hero_elo`?")
+                if st.button("✔️ Confirmar Remoção", key="btn_confirm_del_deck_stat", type="primary", use_container_width=True):
+                    if deck_to_del:
+                        delete_deck_stat(deck_to_del)
+                        get_cached_stats_data.clear()
+                        st.toast(f"Estatísticas do deck '{deck_to_del}' removidas!", icon="🗑️")
+                        st.rerun() if hasattr(st, "rerun") else st.experimental_rerun()
     else:
         st.info("Nenhuma partida registrada ainda para compor o ranking de ELO por deck.")
 
@@ -280,7 +282,7 @@ def render_tab_analytics():
 
     render_stats_leaderboard()
 
-    col_btn1, col_btn2, col_btn3 = st.columns([1.5, 1.2, 1.2])
+    col_btn1, col_btn2 = st.columns([1.5, 1.2])
     with col_btn1:
         stats_data = get_cached_stats_data()
         tot_m = stats_data.get("total_matches", 0)
@@ -299,23 +301,6 @@ def render_tab_analytics():
                 )
                 st.rerun() if hasattr(st, "rerun") else st.experimental_rerun()
     with col_btn2:
-        with st.popover("🎯 Resetar ELOs para 1200", use_container_width=True):
-            st.markdown("##### 🎯 Reiniciar Avaliação de ELO")
-            st.write(
-                "Todos os decks permanecerão na tabela com ELO 1200 e métricas zeradas, "
-                "permitindo avaliar uma nova curva de progressão limpa."
-            )
-            if st.button(
-                "Confirmar Reset de ELO",
-                key="btn_confirm_reset_elo_btm",
-                type="primary",
-                use_container_width=True,
-            ):
-                reset_all_elos()
-                get_cached_stats_data.clear()
-                st.toast("Ratings de ELO reiniciados para 1200!", icon="🎯")
-                st.rerun() if hasattr(st, "rerun") else st.experimental_rerun()
-    with col_btn3:
         with st.popover("🗑️ Limpar Banco de Dados", use_container_width=True):
             st.markdown("##### 🗑️ Reset Total da Telemetria")
             st.write("Apaga completamente o arquivo de estatísticas e rankings.")

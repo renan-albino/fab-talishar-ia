@@ -7,7 +7,6 @@ Estratégias para heróis de classe dupla (Outbreak e expansões híbridas):
 - DualAzaleaStrategy (Assassin + Ranger)
 """
 
-from functools import lru_cache
 from typing import Optional, List, Tuple, Dict, Any, Set, Union
 from .base import (
     HeroStrategy,
@@ -25,7 +24,6 @@ class HuxleyStrategy(HeroStrategy):
     """
     is_heavy_hero: bool = False
 
-    @lru_cache(maxsize=1024)
     def evaluate_attack_card(self, card_name: str, power: int, cost: int, has_go_again: bool, pitch: int) -> float:
         score = super().evaluate_attack_card(card_name, power, cost, has_go_again, pitch)
         c_low = card_name.lower()
@@ -100,7 +98,6 @@ class CogwardenStrategy(HeroStrategy):
     """
     is_heavy_hero: bool = False
 
-    @lru_cache(maxsize=1024)
     def evaluate_attack_card(self, card_name: str, power: int, cost: int, has_go_again: bool, pitch: int) -> float:
         score = super().evaluate_attack_card(card_name, power, cost, has_go_again, pitch)
         c_low = card_name.lower()
@@ -187,7 +184,6 @@ class DualAzaleaStrategy(HeroStrategy):
     """
     is_heavy_hero: bool = False
 
-    @lru_cache(maxsize=1024)
     def evaluate_attack_card(self, card_name: str, power: int, cost: int, has_go_again: bool, pitch: int) -> float:
         score = super().evaluate_attack_card(card_name, power, cost, has_go_again, pitch)
         c_low = card_name.lower()

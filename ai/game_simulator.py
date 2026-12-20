@@ -311,6 +311,34 @@ class GameSimulator:
         res["raw"] = card
         return res
 
+    @staticmethod
+    def _resolve_action_index(action: Mapping[str, Any]) -> Optional[int]:
+        """Resolve o índice da carta com checagem explícita `is not None` (índice 0 é válido)."""
+        if not isinstance(action, Mapping):
+            return None
+        for key in ("card_idx", "card_index", "slot_idx", "idx"):
+            val = action.get(key)
+            if val is not None:
+                try:
+                    return int(val)
+                except (TypeError, ValueError):
+                    continue
+        return None
+
+    @classmethod
+    def _card_matches_name(cls, card: Any, target_lower: str) -> bool:
+        """Compara nome/cardNumber normalizados em lowercase para fallback seguro."""
+        if not target_lower:
+            return False
+        c_meta_name = str(cls.extract_card_meta(card).get("name", "")).lower().strip()
+        if c_meta_name == target_lower:
+            return True
+        if isinstance(card, Mapping):
+            for k in ("cardNumber", "name", "identifier"):
+                if str(card.get(k, "")).lower().strip() == target_lower:
+                    return True
+        return str(card).lower().strip() == target_lower
+
     @classmethod
     def simulate_attack(cls, state, action: dict, resolve_combat_heuristically: bool = True):
         """
@@ -346,14 +374,17 @@ class GameSimulator:
 
         played_card = None
         if act_type == "hand":
-            target_idx = action.get("card_idx")
+            target_idx = cls._resolve_action_index(action)
             if isinstance(target_idx, int) and 0 <= target_idx < len(hand):
                 played_card = hand[target_idx]
                 hand = [c for i, c in enumerate(hand) if i != target_idx]
             else:
                 new_hand = []
                 for c in hand:
-                    if played_card is None and cls.extract_card_meta(c)["name"] == act_name:
+                    if played_card is None and (
+                        (action.get("raw") is not None and c is action.get("raw"))
+                        or cls._card_matches_name(c, act_name)
+                    ):
                         played_card = c
                     else:
                         new_hand.append(c)
@@ -363,17 +394,17 @@ class GameSimulator:
                 played_card = action.get("raw") or action
         elif act_type == "arsenal":
             ars = list(state.get("playerArsenal") or state.get("playerArse") or [])
-            target_idx = action.get("card_idx")
+            target_idx = cls._resolve_action_index(action)
             if isinstance(target_idx, int) and 0 <= target_idx < len(ars):
                 rem_ars = tuple(c for i, c in enumerate(ars) if i != target_idx)
             else:
-                rem_ars = tuple(c for c in ars if (action.get("raw") is None or c is not action.get("raw")) and cls.extract_card_meta(c)["name"] != act_name)
+                rem_ars = tuple(c for c in ars if (action.get("raw") is None or c is not action.get("raw")) and not cls._card_matches_name(c, act_name))
             updates["playerArsenal"] = rem_ars
             updates["playerArse"] = rem_ars
             played_card = action.get("raw") or action
         elif act_type == "banish":
             banish = state.get("playerBanish", [])
-            updates["playerBanish"] = tuple([c for c in banish if cls.extract_card_meta(c)["name"] != act_name])
+            updates["playerBanish"] = tuple([c for c in banish if not cls._card_matches_name(c, act_name)])
             played_card = action.get("raw") or action
         else:
             played_card = action.get("raw") or action
@@ -778,7 +809,8 @@ class GameSimulator:
         new_hand = []
         found = False
 
-        target_idx = pitch_action.get("card_idx")
+        target_idx = cls._resolve_action_index(pitch_action)
+        card_name_low = str(card_name or "").lower().strip()
         if isinstance(target_idx, int) and 0 <= target_idx < len(hand):
             found = True
             found_card = hand[target_idx]
@@ -788,9 +820,7 @@ class GameSimulator:
             for c in hand:
                 if not found and (
                     (pitch_action.get("raw") is not None and c is pitch_action.get("raw"))
-                    or (card_name and cls.extract_card_meta(c)["name"] == card_name)
-                    or (isinstance(c, Mapping) and str(c.get("cardNumber", "")).lower() == card_name)
-                    or (isinstance(c, Mapping) and str(c.get("name", "")).lower() == card_name)
+                    or cls._card_matches_name(c, card_name_low)
                 ):
                     found = True
                     pitch_zone.append(c)

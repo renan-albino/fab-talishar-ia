@@ -627,7 +627,7 @@ class GPUTrainingOrchestrator:
                     num_train_steps = max(int(configured_steps or 1), min(16, newly_ingested // max(1, batch_size)))
                 for _ in range(num_train_steps):
                     loss_p, loss_v, loss_t, entropy, val_mean = self._train_step(
-                        self.model, optimizer, scaler, buffer, device, batch_size, use_fp16
+                        self.model, optimizer, scaler, buffer, device, batch_size, use_fp16, epoch_ratio=epoch_ratio
                     )
                 scheduler.step()
 
@@ -702,6 +702,7 @@ class GPUTrainingOrchestrator:
         device: torch.device,
         batch_size: int,
         use_amp: bool,
+        epoch_ratio: float = 0.0,
     ):
         model.train()
         eff_batch = min(batch_size, len(buffer))
@@ -709,6 +710,7 @@ class GPUTrainingOrchestrator:
             batch_size=eff_batch,
             device=device,
             prioritized=True,
+            epoch_ratio=epoch_ratio,
             return_is_weights=True,
             return_aux=True,
             return_indices=True,
@@ -767,8 +769,8 @@ class GPUTrainingOrchestrator:
                     tp_sum = t_ptr.sum(dim=-1, keepdim=True)
                     has_t_ptr = (tp_sum.squeeze(-1) > 1e-6).float()
                     t_ptr_norm = torch.where(tp_sum > 1e-6, t_ptr / tp_sum.clamp(min=1e-6), valid_k_mask.float())
-                    kl_terms = ptr_probs * (ptr_log_probs - torch.log(t_ptr_norm.clamp(min=1e-6)))
-                    kl_ptr = (kl_terms * valid_k_mask.float()).sum(dim=-1).clamp(min=0.0) * has_t_ptr
+                    kl_terms = ptr_probs * (ptr_log_probs.clamp(min=-1e4) - torch.log(t_ptr_norm.clamp(min=1e-6)))
+                    kl_ptr = torch.where(valid_k_mask, kl_terms, torch.zeros_like(kl_terms)).sum(dim=-1).clamp(min=0.0) * has_t_ptr
                     ptr_loss_policy = ptr_loss_policy + self.teacher_kl_weight * kl_ptr
 
                 ptr_entropy = -(ptr_probs.detach() * ptr_log_probs.detach() * valid_k_mask.float()).sum(dim=-1)

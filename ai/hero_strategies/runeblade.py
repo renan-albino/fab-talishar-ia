@@ -88,7 +88,6 @@ class VynnsetStrategy(RunebladeStrategy):
     para criar Runechants, reduzindo o custo de ataques jogados do Banish.
     """
 
-    @lru_cache(maxsize=1024)
     def evaluate_attack_card(self, card_name: str, power: int, cost: int, has_go_again: bool, pitch: int) -> float:
         score = super().evaluate_attack_card(card_name, power, cost, has_go_again, pitch)
         c_low = card_name.lower()
