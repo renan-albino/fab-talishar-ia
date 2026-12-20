@@ -7,7 +7,7 @@ Este documento estabelece o direcionamento estratégico, as metas de evolução 
 ## 📌 Status Atual dos Marcos de Arquitetura & Testes
 
 - [x] **Modularização dos 9 Monólitos**: Todos os arquivos de lógica de negócio e interface decompostos em pacotes coesos abaixo de 500 linhas (`ai/bot_runtime/`, `ai/policy/`, `ai/mcts/`, `ai/training/`, `ai/env/`, `deck_manager/`, `stats/`, `ui/tabs/`).
-- [x] **Governança & ADRs**: ADR-0001 a ADR-0022 documentados em `docs/adr/`, `CONTEXT.md` com diretivas de vocabulário e domínio canônicos.
+- [x] **Governança & ADRs**: ADR-0001 a ADR-0023 documentados em `docs/adr/`, `CONTEXT.md` com diretivas de vocabulário e domínio canônicos.
 - [x] **Regras Oficiais de Combate (CR)**: Phantasm Popping (CR 7.4.4), Dominate (CR 7.4.2a), Overpower (CR 7.4.2b), Piercing (CR 8.5.21) e Intimidate (CR 8.5.8).
 - [x] **Arquitetura 2.0 (Resiliência & Alta Performance)**: Adoção do Pydantic na borda de dados, estados imutáveis $O(1)$ no Simulador/MCTS, Treino via Headless Self-Play na RAM, Profiling Ativo de VRAM/GPU e transição do atomic JSON IO para transações SQL em SQLite3. (ADR-0009)
 - [x] **Fundamentos Competitivos de FaB**: Implementação das heurísticas estratégicas do meta de alto nível (OpponentTracker de ritmo de jogo, PUCT dinâmico por $V_{\text{root}}$, timing de cadeia e Deck Damage multi-ciclo).

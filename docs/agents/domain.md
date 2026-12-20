@@ -57,7 +57,8 @@ Single-context layout:
 │   ├── ADR-0019-data-driven-sideboard-and-mc-dropout.md
 │   ├── 0020-holistic-performance-and-sim2real-isolation.md
 │   ├── 0021-pointer-network-single-tree-ismcts-cc.md
-│   └── 0022-rl-pipeline-fidelity-and-audit-fixes.md
+│   ├── 0022-rl-pipeline-fidelity-and-audit-fixes.md
+│   └── 0023-step4-multiplying-ismcts-neural-defense-and-consolidation.md
 ├── ai/
 │   ├── bot_runtime/         ← client, lobby, match tracker, choices, phases
 │   ├── policy/              ← attack, defense, pitch, arsenal pruners & engine

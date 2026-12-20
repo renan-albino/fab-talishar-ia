@@ -10,7 +10,7 @@ import json
 _FAB_CARDS_DB = None
 
 
-def _get_cards_db() -> dict:
+def get_cards_db() -> dict:
     global _FAB_CARDS_DB
     if _FAB_CARDS_DB is None:
         base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -32,7 +32,8 @@ def _get_cards_db() -> dict:
     return _FAB_CARDS_DB
 
 
-_load_cards_db = _get_cards_db
+_get_cards_db = get_cards_db
+_load_cards_db = get_cards_db
 
 _FAB_ABILITY_COSTS = None
 

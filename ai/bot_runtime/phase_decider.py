@@ -722,6 +722,26 @@ def handle_reaction_phase(client, state: dict, turn_num: int, turn_phase: str, p
 
     if reaction_candidates:
         chosen = reaction_candidates[0]
+        engine = getattr(client, "policy_engine", None)
+        if (
+            len(reaction_candidates) > 1
+            and engine is not None
+            and getattr(engine, "model", None) is not None
+            and hasattr(engine.model, "evaluate_decision")
+        ):
+            try:
+                import numpy as np
+                from ai.env.decision import build_decision
+                dec = build_decision(state, reaction_candidates, phase=turn_phase, player_id=getattr(client, "player_id", 1))
+                try:
+                    eval_res = engine.model.evaluate_decision(dec, str(getattr(engine, "device", "cpu")))
+                except TypeError:
+                    eval_res = engine.model.evaluate_decision(dec)
+                probs = np.asarray(eval_res[0] if isinstance(eval_res, tuple) else eval_res, dtype=np.float32).reshape(-1)
+                if len(probs) >= len(reaction_candidates):
+                    chosen = reaction_candidates[int(np.argmax(probs[:len(reaction_candidates)]))]
+            except Exception:
+                chosen = reaction_candidates[0]
         client.last_attempted_play = chosen["name"]
         client.reaction_attempts[chosen["name"]] = chosen["_attempts"] + 1
         public_cands = [{k: v for k, v in rc.items() if not k.startswith("_")} for rc in reaction_candidates]

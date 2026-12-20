@@ -474,7 +474,10 @@ class MCTSEngine:
                     dist_idx = min(mode, 31) if mode < 32 else (mode % 32)
                 p_neural = max(1e-6, float(active_priors[dist_idx % max(1, len(active_priors))])) if len(active_priors) > 0 else 1e-6
             t_score  = float(action.get("score", 0.0))
-            shaped   = np.log(p_neural) + (t_score / shaping_temp)
+            shaping_offset = t_score / shaping_temp
+            if used_pointer_priors:
+                shaping_offset = max(-3.0, min(3.0, shaping_offset))
+            shaped   = np.log(p_neural) + shaping_offset
             raw_scores.append((idx, shaped, action.get("name", str(idx))))
 
         # ── Prior Threshold Pruning ──────────────────────────────

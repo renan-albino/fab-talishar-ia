@@ -567,7 +567,14 @@ def select_defense_blocks(engine: Any, state: dict, value_uncertainty: Optional[
         is_first_turn_of_game=is_first_turn_of_game,
     )
     if knapsack_result:
-        return knapsack_result
+        _mcts_sims = int(getattr(engine, "num_mcts_sims", getattr(engine, "mcts_sims", 0)) or 0)
+        if engine.model is None or _mcts_sims <= 0:
+            return knapsack_result
+        knapsack_ids = {id(c) for c in knapsack_result}
+        knapsack_keys = {(c.get("card_id"), c.get("slot_idx"), c.get("name")) for c in knapsack_result}
+        for cand in block_candidates:
+            if id(cand) in knapsack_ids or (cand.get("card_id"), cand.get("slot_idx"), cand.get("name")) in knapsack_keys:
+                cand["score"] = float(cand.get("score", 0.0)) + 6.0
 
     # ── 3.3 Avaliação da Rede Neural Policy-Value e Refinamento ISMCTS ──
     if engine.model is not None and block_candidates:

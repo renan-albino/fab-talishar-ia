@@ -21,9 +21,8 @@ from ai.model import FaBPolicyValueNetwork
 from config.settings import SETTINGS, DATA_DIR, PROJECT_ROOT
 from ai.mcts.state import ImmutableGameState
 from ai.env import build_decision
+from ai.policy.constants import get_cards_db as _get_cards_db
 
-
-_FAB_CARDS_DB: Optional[dict] = None
 _DECKS_CACHE: Dict[str, dict] = {}
 _PARSED_DECKS_CACHE: Dict[str, Tuple[dict, List[dict], List[dict], List[dict]]] = {}
 
@@ -38,18 +37,6 @@ class _TrajectoryStep(tuple):
 
     def __iter__(self):
         return iter(self[:3])
-
-
-def _get_cards_db() -> dict:
-    global _FAB_CARDS_DB
-    if _FAB_CARDS_DB is None:
-        db_path = DATA_DIR / "fab_cards_db.json"
-        if db_path.exists():
-            with open(db_path, "r", encoding="utf-8") as f:
-                _FAB_CARDS_DB = json.load(f)
-        else:
-            _FAB_CARDS_DB = {}
-    return _FAB_CARDS_DB
 
 
 def _get_deck_data(deck_name: str) -> dict:

@@ -383,7 +383,13 @@ class GPUTrainingOrchestrator:
                     loop_model = self.model
 
                 try:
-                    headless_env = HeadlessSelfPlayLoop(loop_model, mcts_sims=mcts_sims_val, device=str(device), training_mode=True)
+                    headless_env = HeadlessSelfPlayLoop(
+                        loop_model,
+                        mcts_sims=mcts_sims_val,
+                        device=str(device),
+                        training_mode=True,
+                        use_ismcts=bool(cfg.get("use_ismcts", False)),
+                    )
                 except TypeError:
                     headless_env = HeadlessSelfPlayLoop(loop_model, mcts_sims=mcts_sims_val, device=str(device))
                 futures = []
@@ -1103,6 +1109,7 @@ if __name__ == "__main__":
     parser.add_argument("--train-steps", type=int, default=None, help="Number of gradient optimization steps per epoch (default: 1)")
     parser.add_argument("--max-resources", action="store_true", help="Enable maximum hardware utilization mode")
     parser.add_argument("--batched-inference", action="store_true", help="Enable dynamic batching of MCTS neural evaluations across concurrent workers")
+    parser.add_argument("--use-ismcts", action="store_true", help="Use Single-Tree IS-MCTS (depth-2 opponent lookahead) during headless self-play")
     parser.add_argument("--league-play", action="store_true", help="Enable Self-Play League against historical checkpoints")
     parser.add_argument("--league-daemon", action="store_true", help="Enable periodic SPRT gating and automatic champion promotion/rollback")
     parser.add_argument("--sprt-max-pairs", type=int, default=24, help="Maximum mirrored pairs per SPRT gate (default: 24)")
@@ -1147,6 +1154,7 @@ if __name__ == "__main__":
     custom_cfg = {
         "headless": args.headless,
         "batched_inference": args.batched_inference,
+        "use_ismcts": args.use_ismcts,
         "league_play": args.league_play,
         "league_daemon": args.league_daemon,
         "sprt_max_pairs": args.sprt_max_pairs,

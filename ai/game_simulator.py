@@ -14,54 +14,11 @@ simulando com precisão:
   - Vetorização do estado resultante (832 dimensões) para avaliação imediata pelo Value Head
 """
 
-import os
-import json
 import numpy as np
 from typing import Dict, Any, Tuple, List, Optional
 from ai.model import FaBPolicyValueNetwork, STATE_DIM
-
-_FAB_CARDS_DB: Optional[dict] = None
-_FAB_CARD_SEMANTICS: Optional[dict] = None
-
-
-def _get_cards_db() -> dict:
-    global _FAB_CARDS_DB
-    if _FAB_CARDS_DB is None:
-        try:
-            from config.settings import DATA_DIR
-            db_path = DATA_DIR / "fab_cards_db.json"
-            if db_path.exists():
-                with open(db_path, "r", encoding="utf-8") as f:
-                    _FAB_CARDS_DB = json.load(f)
-        except Exception:
-            pass
-        if _FAB_CARDS_DB is None:
-            _FAB_CARDS_DB = {}
-    return _FAB_CARDS_DB
-
-
-def _get_card_semantics() -> dict:
-    global _FAB_CARD_SEMANTICS
-    if _FAB_CARD_SEMANTICS is None:
-        try:
-            from config.settings import DATA_DIR
-            sem_path = DATA_DIR / "fab_card_semantics.json"
-            if sem_path.exists():
-                with open(sem_path, "r", encoding="utf-8") as f:
-                    _FAB_CARD_SEMANTICS = json.load(f)
-        except Exception:
-            pass
-        if _FAB_CARD_SEMANTICS is None:
-            _FAB_CARD_SEMANTICS = {}
-    return _FAB_CARD_SEMANTICS
-
-
-DANGEROUS_ON_HITS = {
-    "crippling", "crush", "command_and_conquer", "red_in_the_ledger",
-    "snatch", "mask_of_momentum", "bloodrot", "frailty", "inertia",
-    "leave_no_witnesses", "surgical_extraction", "erase_face",
-    "spitfire", "spinal_crush", "rightful_king", "hypothermia"
-}
+from ai.policy.constants import get_cards_db as _get_cards_db, DANGEROUS_ON_HITS
+from ai.policy.card_semantics import get_card_semantics_db as _get_card_semantics
 
 from ai.mcts.state import ImmutableGameState
 from collections.abc import Mapping

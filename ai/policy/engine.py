@@ -10,7 +10,6 @@ from typing import Dict, List, Optional, Tuple, Any
 
 
 from ..model import FaBPolicyValueNetwork, create_model, get_device
-from ..mcts import MCTSEngine, ISMCTSEngine
 from ..ismcts_logger import ISMCTSLogger
 
 from .card_evaluator import (
@@ -42,6 +41,7 @@ class PolicyEngine:
         num_mcts_sims: int = None,
         room_id: str = "unknown",
         ismcts_concurrency: Optional[str] = None,
+        epoch_ratio: Optional[float] = None,
     ):
         self.hero_name = hero_name
         from ..hero_strategies import get_hero_strategy
@@ -54,13 +54,16 @@ class PolicyEngine:
             default_model_path = SETTINGS.teacher_checkpoint
             default_mcts_sims = SETTINGS.mcts_simulations
             default_device = torch.device(SETTINGS.device if use_gpu else "cpu")
+            default_epoch_ratio = float(getattr(SETTINGS, "epoch_ratio", 0.0))
         except Exception:
             default_model_path = "data/checkpoints/teacher_latest.pt"
             default_mcts_sims = 25
             default_device = get_device() if use_gpu else torch.device("cpu")
+            default_epoch_ratio = 0.0
 
         self.num_mcts_sims = num_mcts_sims if num_mcts_sims is not None else default_mcts_sims
         self.device = default_device
+        self.epoch_ratio = float(epoch_ratio) if epoch_ratio is not None else default_epoch_ratio
         self.model = None
 
         target_path = model_path or default_model_path
@@ -71,10 +74,12 @@ class PolicyEngine:
                 print(f"[PolicyEngine] Aviso ao inicializar modelo PyTorch: {e}")
 
         # Motor MCTS clássico (para estados com informação completa ou fallback)
+        from ..mcts import MCTSEngine, ISMCTSEngine
         self.mcts = MCTSEngine(
             model=self.model,
             device=str(self.device),
             single_player_tree=True,
+            epoch_ratio=self.epoch_ratio,
         )
 
         # Motor ISMCTS (para estados com mão oculta do oponente)
@@ -83,6 +88,10 @@ class PolicyEngine:
             device=str(self.device),
             concurrency_mode=self.ismcts_concurrency,
         )
+        self.mcts.epoch_ratio = self.epoch_ratio
+        self.ismcts.epoch_ratio = self.epoch_ratio
+        if hasattr(self.ismcts, "_mcts"):
+            self.ismcts._mcts.epoch_ratio = self.epoch_ratio
 
         # Logger de decisões ISMCTS
         self.ismcts_logger = ISMCTSLogger(
@@ -91,20 +100,42 @@ class PolicyEngine:
         )
 
     def set_model(self, model: FaBPolicyValueNetwork, device: torch.device = None):
-        """Atualiza a rede neural de política e valor e reinstancia motores MCTS."""
+        """Atualiza a rede neural de política e valor nos motores MCTS existentes."""
         self.model = model
         if device:
             self.device = device
-        self.mcts = MCTSEngine(
-            model=self.model,
-            device=str(self.device),
-            single_player_tree=True,
-        )
-        self.ismcts = ISMCTSEngine(
-            model=self.model,
-            device=str(self.device),
-            concurrency_mode=self.ismcts_concurrency,
-        )
+        dev_str = str(self.device)
+        if getattr(self, "mcts", None) is not None:
+            self.mcts.model = self.model
+            self.mcts.device = dev_str
+            if hasattr(self.mcts, "_obs_eval_cache"):
+                self.mcts._obs_eval_cache.clear()
+        else:
+            from ..mcts import MCTSEngine
+            self.mcts = MCTSEngine(
+                model=self.model,
+                device=dev_str,
+                single_player_tree=True,
+                epoch_ratio=self.epoch_ratio,
+            )
+        if getattr(self, "ismcts", None) is not None:
+            if hasattr(self.ismcts, "set_model"):
+                self.ismcts.set_model(self.model, dev_str)
+            else:
+                self.ismcts.model = self.model
+                self.ismcts.device = dev_str
+            if hasattr(self.ismcts, "_mcts") and hasattr(self.ismcts._mcts, "_obs_eval_cache"):
+                self.ismcts._mcts._obs_eval_cache.clear()
+        else:
+            from ..mcts import ISMCTSEngine
+            self.ismcts = ISMCTSEngine(
+                model=self.model,
+                device=dev_str,
+                concurrency_mode=self.ismcts_concurrency,
+            )
+            self.ismcts.epoch_ratio = self.epoch_ratio
+            if hasattr(self.ismcts, "_mcts"):
+                self.ismcts._mcts.epoch_ratio = self.epoch_ratio
 
     def update_room_id(self, room_id: str, hero_name: str = None) -> None:
         """Atualiza room_id e hero do logger (chamado após o sideboard)."""

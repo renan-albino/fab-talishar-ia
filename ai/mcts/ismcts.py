@@ -877,41 +877,31 @@ class ISMCTSEngine:
     def _match_depth2_active(
         self,
         parent_node: MCTSNode,
-        children_by_key: Dict[Tuple[str, str, int, int], MCTSNode],
+        children_by_key: Dict[str, MCTSNode],
         sub_actions: List[Dict[str, Any]],
         sub_priors: np.ndarray,
         sub_state: Any,
     ) -> List[Tuple[MCTSNode, Dict[str, Any]]]:
-        seen: Dict[Tuple[str, str, int], int] = {}
-        keys: List[Tuple[str, str, int, int]] = []
-        for act in sub_actions:
-            base = (str(act.get("type", "")).lower(), str(act.get("name", act.get("cardNumber", ""))).lower(), int(act.get("mode", 99) or 99))
-            occ = seen.get(base, 0)
-            seen[base] = occ + 1
-            keys.append(self._canon_action_key(act, occ))
-
         if not parent_node.is_expanded:
             self._mcts._expand(parent_node, sub_actions, sub_priors, state=sub_state)
-            for gc in parent_node.children.values():
-                if 0 <= gc.action_id < len(keys):
-                    children_by_key[keys[gc.action_id]] = gc
-        else:
-            self._mcts._progressive_widen(parent_node, parent_node.visit_count)
-
-        pending_nodes = {gc for k, gc in parent_node.children.items() if k < 0}
+            parent_node.pending.clear()
+            for gc in list(parent_node.children.values()):
+                if 0 <= gc.action_id < len(sub_actions):
+                    act_i = sub_actions[gc.action_id]
+                    ckey = f"{act_i.get('type')}:{act_i.get('name') or act_i.get('cardNumber')}:{act_i.get('slot_idx', -1)}"
+                    children_by_key[ckey] = gc
         active_pairs: List[Tuple[MCTSNode, Dict[str, Any]]] = []
-        for i, (ckey, act) in enumerate(zip(keys, sub_actions)):
+        n_acts = max(1, len(sub_actions))
+        for i, act in enumerate(sub_actions):
+            ckey = f"{act.get('type')}:{act.get('name') or act.get('cardNumber')}:{act.get('slot_idx', -1)}"
             gc = children_by_key.get(ckey)
-            if gc is not None:
-                if gc not in pending_nodes:
-                    active_pairs.append((gc, act))
-            else:
-                p_i = float(sub_priors[i]) if i < len(sub_priors) else (1.0 / max(1, len(sub_actions)))
-                new_id = max((k for k in parent_node.children if k >= 0), default=-1) + 1
+            if gc is None:
+                p_i = float(sub_priors[i]) if i < len(sub_priors) else (1.0 / n_acts)
+                new_id = max(parent_node.children.keys(), default=-1) + 1
                 gc = MCTSNode(prior=max(1e-6, p_i), parent=parent_node, action_id=new_id, action_name=str(act.get("name", i)))
                 parent_node.children[new_id] = gc
                 children_by_key[ckey] = gc
-                active_pairs.append((gc, act))
+            active_pairs.append((gc, act))
         return active_pairs
 
     def search_single_tree_ismcts(
@@ -958,7 +948,7 @@ class ISMCTSEngine:
             self._mcts._add_dirichlet_noise(root, len(root.children) + len(root.pending))
 
         rng = random.Random()
-        depth2_children_by_key: Dict[int, Dict[Tuple[str, str, int, int], MCTSNode]] = {}
+        depth2_children_by_key: Dict[int, Dict[str, MCTSNode]] = {}
         step_count = int(state.get("turnNo", state.get("currentTurn", state.get("step_count", 0))) or 0) if isinstance(state, (dict, ImmutableGameState)) else 0
         raw_phase = state.get("turnPhase", state.get("phase", "M"))
         if isinstance(raw_phase, dict) or isinstance(raw_phase, ImmutableGameState):
@@ -1054,6 +1044,13 @@ class ISMCTSEngine:
                     chosen_def_node.value_sum += float(v_leaf_def)
                     # Backprop para o atacante (player 1 != player 2): inverte o sinal (-v_leaf_def)!
                     v_for_root = -float(v_leaf_def)
+                    if (
+                        act_1.get("has_go_again")
+                        and int(next_world.get("playerAP", 0) or 0) > 0
+                        and len(next_world.get("playerHand", ())) > 0
+                    ):
+                        hand_follow = min(3, len(next_world.get("playerHand", ())))
+                        v_for_root = max(-1.0, min(1.0, v_for_root + 0.04 * hand_follow))
                 else:
                     v_for_root = -float(def_val)
             else:

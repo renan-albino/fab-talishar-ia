@@ -81,7 +81,7 @@ class ArenaThreatContext:
 
 _SEMANTICS_DB: Optional[Dict[str, Dict[str, Any]]] = None
 
-def _load_semantics_db() -> Dict[str, Dict[str, Any]]:
+def get_card_semantics_db() -> Dict[str, Dict[str, Any]]:
     global _SEMANTICS_DB
     if _SEMANTICS_DB is None:
         base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -95,6 +95,9 @@ def _load_semantics_db() -> Dict[str, Dict[str, Any]]:
         else:
             _SEMANTICS_DB = {}
     return _SEMANTICS_DB
+
+
+_load_semantics_db = get_card_semantics_db
 
 
 # ══════════════════════════════════════════════════════════════════

@@ -4,43 +4,15 @@ ai/mcts/world_generator.py
 Geração de mundos determinizados para ISMCTS com amostragem Deck-Aware.
 """
 
-import os
 import random
 from typing import Dict, Any, List, Optional, Tuple
 
 from ai.logger import get_logger
+from ai.policy.constants import get_cards_db as _get_card_db
 
 logger = get_logger("mcts")
 
-_CARD_DB_CACHE: Optional[Dict[str, Any]] = None
-
-
-def _get_card_db() -> Dict[str, Any]:
-    """Retorna o banco de dados oficial de cartas em cache."""
-    global _CARD_DB_CACHE
-    if _CARD_DB_CACHE is None:
-        possible_paths = [
-            "data/fab_cards_db.json",
-            os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "data", "fab_cards_db.json"),
-            os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "fab_cards_db.json"),
-        ]
-        db_path = None
-        for p in possible_paths:
-            if os.path.exists(p):
-                db_path = p
-                break
-
-        if db_path and os.path.exists(db_path):
-            try:
-                import json
-                with open(db_path, "r", encoding="utf-8") as f:
-                    _CARD_DB_CACHE = json.load(f)
-            except Exception as e:
-                logger.warning(f"Erro ao carregar card_db de {db_path}: {e}")
-                _CARD_DB_CACHE = {}
-        else:
-            _CARD_DB_CACHE = {}
-    return _CARD_DB_CACHE
+_CLASS_CARDS_CACHE: Dict[tuple, List[Dict[str, Any]]] = {}
 
 
 from collections.abc import Mapping
@@ -170,29 +142,32 @@ def _build_infostate_pool_and_pitch_updates(
         opp_class = str(state.get("opponentClass", state.get("theirClass", "")) or "").lower()
         if not opp_class and isinstance(hero_meta, Mapping):
             opp_class = str(hero_meta.get("class", "") or "").lower()
+        raw_talents = state.get("opponentTalents") or (hero_meta.get("talents") if isinstance(hero_meta, Mapping) else ()) or ()
+        talents = tuple(sorted(str(t).lower() for t in raw_talents)) if isinstance(raw_talents, (list, tuple, set)) else ((str(raw_talents).lower(),) if raw_talents else ())
 
-        for c_slug, meta in card_db.items():
-            if not isinstance(meta, dict) or c_slug in seen_counts:
-                continue
-            c_class = str(meta.get("class", "")).lower()
-            c_slot = str(meta.get("slot", "")).lower()
-            if c_slot == "deck" or not c_slot:
-                is_match = False
-                if opp_class and opp_class in c_class:
-                    is_match = True
-                elif "generic" in c_class:
-                    is_match = True
-                elif opp_hero and opp_hero in c_slug.lower():
-                    is_match = True
+        cache_key = (id(card_db), len(card_db), opp_hero, opp_class, talents, fmt)
+        cached_cards = _CLASS_CARDS_CACHE.get(cache_key)
+        if cached_cards is None:
+            cached_cards = []
+            for c_slug, meta in card_db.items():
+                if not isinstance(meta, dict):
+                    continue
+                c_class = str(meta.get("class", "")).lower()
+                c_slot = str(meta.get("slot", "")).lower()
+                if c_slot == "deck" or not c_slot:
+                    if (opp_class and opp_class in c_class) or ("generic" in c_class) or (opp_hero in c_slug.lower()):
+                        cached_cards.append({
+                            "cardNumber": c_slug,
+                            "pitch": int(meta.get("pitch", 1) or 1),
+                            "power": int(meta.get("power", 3) or 3),
+                            "defense": int(meta.get("defense", 2) or 2),
+                            "action": 27,
+                        })
+            if len(_CLASS_CARDS_CACHE) >= 256:
+                _CLASS_CARDS_CACHE.clear()
+            _CLASS_CARDS_CACHE[cache_key] = cached_cards
 
-                if is_match:
-                    class_cards.append({
-                        "cardNumber": c_slug,
-                        "pitch": int(meta.get("pitch", 1) or 1),
-                        "power": int(meta.get("power", 3) or 3),
-                        "defense": int(meta.get("defense", 2) or 2),
-                        "action": 27,
-                    })
+        class_cards = [c for c in cached_cards if c["cardNumber"] not in seen_counts] if seen_counts else cached_cards
 
     if class_cards:
         opp_deck_pool.extend(rng.sample(class_cards, min(len(class_cards), 20)))

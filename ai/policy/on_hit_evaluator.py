@@ -6,29 +6,11 @@ Quantifica numericamente o impacto de efeitos on-hit (compra de cartas, descarte
 destruição de arsenal, tokens de aflição e dano extra) escalados pela alavancagem de HP do herói.
 """
 
-import os
-import json
 import re
 import math
-from typing import Dict, Any, Optional
+from typing import Optional
 
-_SEMANTICS_DB: Optional[Dict[str, Dict[str, Any]]] = None
-
-
-def _load_semantics_db() -> Dict[str, Dict[str, Any]]:
-    global _SEMANTICS_DB
-    if _SEMANTICS_DB is None:
-        base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-        db_path = os.path.join(base_dir, "data", "fab_card_semantics.json")
-        if os.path.exists(db_path):
-            try:
-                with open(db_path, "r", encoding="utf-8") as f:
-                    _SEMANTICS_DB = json.load(f)
-            except Exception:
-                _SEMANTICS_DB = {}
-        else:
-            _SEMANTICS_DB = {}
-    return _SEMANTICS_DB
+from ai.policy.card_semantics import get_card_semantics_db as _load_semantics_db
 
 
 def normalize_card_slug(card_name: str) -> str:
