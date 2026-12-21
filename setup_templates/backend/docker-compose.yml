@@ -22,6 +22,7 @@ services:
     restart: always
     volumes:
       - "./:/var/www/html/game"
+      - "/dev/shm/talishar_games:/var/www/html/game/Games" # Shared RAMFS for zero disk I/O during Sim2Real
       - "../decks:/var/www/html/game/decks:ro"
       - "../data:/var/www/html/game/data:ro"
       - "../Talishar-FE:/opt/project/Talishar-FE" # Frontend project for ad-hoc running of zzCardCodeGenerator.php
@@ -30,7 +31,7 @@ services:
       - "./docker/docker-php-apcu-tuning.ini:/usr/local/etc/php/conf.d/zz-talishar-apcu-tuning.ini" # APCu cache size (gamestate cache)
       - "./docker/apache-performance.conf:/etc/apache2/conf-enabled/zz-talishar-performance.conf" # gzip for JSON + SSE worker headroom
 #      - "./.tmp:/tmp" # Temporary files for debugging
-    command: apache2-foreground
+    command: ["sh", "-c", "chmod 777 /var/www/html/game/Games && exec apache2-foreground"]
     ports:
       - "8080:80"
     depends_on:
@@ -45,7 +46,7 @@ services:
       REDIS_ENABLED: "true"
       PERFORMANCE_METRICS_ENABLED: "false"
       PERFORMANCE_METRICS_SAMPLE_RATE: "0.1"
-      PHP_OPCACHE_VALIDATE_TIMESTAMPS: "1"
+      PHP_OPCACHE_VALIDATE_TIMESTAMPS: "0"
       DOMAIN: ${TALISHAR_DOMAIN:-localhost}
       METAFY_CLIENT_ID: "4gIw_YYtamUjZ0yadyy3gYaL_BJkaRnPOa5SKCLbEPI"
       METAFY_LOGIN_CLIENT_ID: "2gAjeLUQxKdjOUaMP63CyoVHqedqkjQLa-WntE6UHss"

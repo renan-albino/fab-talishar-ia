@@ -36,6 +36,8 @@ TALISHAR_FE_DIR = os.path.join(BASE_DIR, "Talishar-FE")
 
 BACKEND_MAPPINGS = [
     ("docker-compose.yml", "docker-compose.yml"),
+    ("docker/docker-php-ext-opcache.ini", "docker/docker-php-ext-opcache.ini"),
+    ("docker/docker-php-ext-xdebug.ini", "docker/docker-php-ext-xdebug.ini"),
     ("APIKeys/APIKeys.php.template", "APIKeys/APIKeys.php.template"),
     ("APIs/AppendGameLog.php", "APIs/AppendGameLog.php"),
     ("APIs/JoinGame.php", "APIs/JoinGame.php"),
@@ -264,7 +266,7 @@ def check_unmapped_changes():
             for line in res.stdout.splitlines():
                 status = line[:2]
                 fpath = line[3:].strip()
-                if fpath.startswith(("Games/", "HostFiles/", "logs/", "decks", "deck.json", "game/", "fix_and_start", "composer.lock", "data", "scripts/__pycache__", "__pycache__")):
+                if fpath == "Games" or fpath.startswith(("Games/", "HostFiles/", "logs/", "decks", "deck.json", "game/", "fix_and_start", "composer.lock", "data", "scripts/__pycache__", "__pycache__")):
                     continue
                 if (status == "??" or fpath.startswith(("APIs/", "AI/"))) and fpath not in mapped_srcs and not any(src.startswith(fpath) for src in mapped_srcs):
                     unmapped.append(("Backend", fpath))
