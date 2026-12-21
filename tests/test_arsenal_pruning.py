@@ -131,22 +131,29 @@ def test_player_arse_support_in_policy_engine():
 
 
 def test_digging_mode_dynamic_intellect_brute():
-    """Valida que para heróis Brute (Intellect 3), o Modo Cavar ativa com len(hand) >= 2."""
+    """Valida que para heróis com Intellect 3 (via playerIntellect), o Modo Cavar ativa com len(hand) >= 2."""
     engine = PolicyEngine(hero_name="rhinar")
+    assert engine.strategy.get_intellect({}) == 4
     # Caso Intellect 3 com 2 recursos azuis: deve cavar!
-    state_2cards = {'playerHand': [
-        {'cardNumber': 'autumns_touch_blue', 'block': 3, 'power': 3, 'pitch': 3, 'type': 'AA', 'actionDataOverride': '201'},
-        {'cardNumber': 'fruits_of_the_forest_blue', 'block': 3, 'power': 2, 'pitch': 3, 'type': 'AA'},
-    ]}
+    state_2cards = {
+        'playerIntellect': 3,
+        'playerHand': [
+            {'cardNumber': 'autumns_touch_blue', 'block': 3, 'power': 3, 'pitch': 3, 'type': 'AA', 'actionDataOverride': '201'},
+            {'cardNumber': 'fruits_of_the_forest_blue', 'block': 3, 'power': 2, 'pitch': 3, 'type': 'AA'},
+        ],
+    }
     res = engine.select_arsenal_card(state_2cards)
-    assert res is not None and res[0] == 'autumns_touch_blue', f"Rhinar (Intellect 3) com 2 recursos deveria cavar, obtido: {res}"
+    assert res is not None and res[0] == 'autumns_touch_blue', f"Intellect 3 com 2 recursos deveria cavar, obtido: {res}"
 
     # Caso Intellect 3 com 1 recurso: NÃO deve cavar
-    state_1card = {'playerHand': [
-        {'cardNumber': 'fruits_of_the_forest_blue', 'block': 3, 'power': 2, 'pitch': 3, 'type': 'AA'},
-    ]}
+    state_1card = {
+        'playerIntellect': 3,
+        'playerHand': [
+            {'cardNumber': 'fruits_of_the_forest_blue', 'block': 3, 'power': 2, 'pitch': 3, 'type': 'AA'},
+        ],
+    }
     res1 = engine.select_arsenal_card(state_1card)
-    assert res1 is None, f"Rhinar (Intellect 3) com 1 recurso não deveria cavar, obtido: {res1}"
+    assert res1 is None, f"Intellect 3 com 1 recurso não deveria cavar, obtido: {res1}"
 
 
 def test_digging_mode_dynamic_intellect_high():

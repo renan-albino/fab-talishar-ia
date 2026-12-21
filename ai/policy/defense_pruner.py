@@ -362,11 +362,13 @@ def select_defense_blocks(engine: Any, state: dict, value_uncertainty: Optional[
             continue
         eq_name = str(eq.get("cardNumber", "")).lower()
         slot = str(eq.get("slot", "")).lower()
-        if slot == "hero":
+        if slot in ("hero", "demi-hero", "demi_hero", "character"):
             continue
-        # Armas só podem bloquear se forem especificamente do tipo equipamento/escudo
+        # Armas e Heróis/Demi-Heróis (ex: levia_redeemed) nunca podem bloquear
         db_entry = cards_db.get(eq_name, {})
         eq_type = str(eq.get("type") or db_entry.get("type", "")).upper()
+        if eq_type in ("C", "HERO", "DEMI-HERO") or "demi-hero" in str(db_entry.get("subtype", "")).lower():
+            continue
         if slot == "weapon" and eq_type != "E":
             continue
 

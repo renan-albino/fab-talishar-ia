@@ -17,10 +17,10 @@ class BruteStrategy(HeroStrategy):
     e intimidar a mão do oponente.
     """
     is_heavy_hero: bool = True
-    intellect: int = 3
+    intellect: int = 4
 
     def get_intellect(self, state: Optional[dict] = None) -> int:
-        """Retorna o Intelecto do herói Brute (CR 4.3.2), padrão 3 para heróis Brute (Rhinar, Kayo)."""
+        """Retorna o Intelecto do herói Brute (CR 4.3.2), padrão 4 (Levia/Rhinar)."""
         if state and ("playerIntellect" in state or "intellect" in state):
             return int(state.get("playerIntellect", state.get("intellect", self.intellect)))
         return self.intellect
@@ -54,11 +54,12 @@ class BruteStrategy(HeroStrategy):
     def evaluate_block_card(self, card_name: str, block_val: int, pitch: int, power: int, has_go_again: bool, **kwargs) -> float:
         if block_val <= 0:
             return -999.0
-        # Ataques de poder 6+ são o combustível central do Brute (Beat Chest, Intimidate e desligar Blood Debt da Levia).
-        # NUNCA devem ser gastos no bloqueio a menos que seja para sobreviver a dano letal.
-        if power >= 6:
-            return -40.0 if pitch == 1 else -25.0
-        return float(block_val) * 2.0 - (power * 0.5)
+        # Bloquear com cartas de poder 6+ também abastece o cemitério para banir Blood Debt da Levia;
+        # aplicar penalidade suave apenas em vermelhas 6+ (nunca -40/-25 que causa recusa total de bloqueio).
+        base = float(block_val) * 2.5 - (power * 0.25)
+        if power >= 6 and pitch == 1:
+            base -= 3.0
+        return base
 
     def evaluate_weapon_attack(self, card_name: str, floating_res: int, total_res: int, has_hand_attacks: bool) -> float:
         score = 4.0 + (2.0 if floating_res >= 1 else 0.0)
@@ -103,8 +104,7 @@ class BruteStrategy(HeroStrategy):
                 or any(k in str(b.get("cardNumber", "")).lower() for k in ["bloodrush", "dreadbore", "shadow", "graven", "howl", "hungering", "convulsion", "unhallowed"])
             )
         )
-        is_levia = "levia" in str(state.get("playerHero", "")).lower() or "levia" in str(state.get("hero", "")).lower()
-        if (blood_debt_count > 0 or is_levia) and not is_fatal:
+        if blood_debt_count > 0 and not is_fatal:
             smash_card = None
             for c in all_cards:
                 power = int(c.get("power", 0))
@@ -131,7 +131,7 @@ class BruteStrategy(HeroStrategy):
                     return TurnPlan(
                         plan_type="LEVIA_BLOOD_DEBT_PREVENTION",
                         reserved_card_names=reserved,
-                        can_absorb_damage=(my_hp > blood_debt_count * 2 and not has_dangerous_on_hit),
+                        can_absorb_damage=(my_hp > max(12, blood_debt_count * 3) and opp_power <= 6 and not has_dangerous_on_hit),
                         max_block_cards=max_blocks,
                         offensive_potential=float(smash_card.get("power", 6)),
                         reason=f"Levia Blood Debt Prevention: reserving {s_name} (6+ power) to banish and disable {blood_debt_count} Blood Debt damage"

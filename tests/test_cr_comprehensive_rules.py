@@ -165,9 +165,9 @@ def test_cr_digging_mode_dynamic_intellect():
         "turnPhase": "ARS",
     }
 
-    # Para Rhinar (Intelecto 3), digging mode ativa com len(hand) >= 2
-    # CR 3.1.5 ainda proíbe pitch puro no arsenal, mas o cálculo de min_cards deve ser 2
-    assert pe_brute.strategy.get_intellect(state_brute) == 3
+    # Heróis Brute padrão (Rhinar/Levia) têm Intelecto 4 (CR 4.3.2); playerIntellect=3 sobrescreve dinamicamente
+    assert pe_brute.strategy.get_intellect(state_brute) == 4
+    assert pe_brute.strategy.get_intellect({**state_brute, "playerIntellect": 3}) == 3
     assert pe_standard.strategy.get_intellect(state_brute) == 4
 
 
