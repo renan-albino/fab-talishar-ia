@@ -76,7 +76,22 @@ class BruteStrategy(HeroStrategy):
         opp_power = int(active_chain.get("totalPower", state.get("combatChainPower", 0)))
         incoming_name = str(active_chain.get("cardNumber", "")).lower()
 
-        is_fatal = (my_hp - opp_power) <= 0
+        if state.get("amIBloodDebtImmune"):
+            blood_debt_count = 0
+        elif state.get("myBloodDebtCount") is not None:
+            blood_debt_count = int(state.get("myBloodDebtCount") or 0)
+        else:
+            player_banish = state.get("playerBanish", [])
+            blood_debt_count = sum(
+                1 for b in player_banish
+                if isinstance(b, dict) and (
+                    "blood debt" in str(b.get("keywords", [])).lower()
+                    or "blood debt" in str(b.get("text", "")).lower()
+                    or any(k in str(b.get("cardNumber", "")).lower() for k in ["bloodrush", "dreadbore", "shadow", "graven", "howl", "hungering", "convulsion", "unhallowed"])
+                )
+            )
+
+        is_fatal = (my_hp - opp_power - blood_debt_count) <= 0
         has_dangerous_on_hit = any(oh in incoming_name for oh in DANGEROUS_ON_HITS)
 
         floating_res = int(state.get("playerPitchCount", 0))
@@ -84,7 +99,17 @@ class BruteStrategy(HeroStrategy):
             resources = state.get("playerResources", [0, 0])
             floating_res = int(resources[0]) if isinstance(resources, list) and resources else 0
 
-        if self.should_trigger_survival_block(my_hp, opp_power, is_fatal, has_dangerous_on_hit, hand, floating_res):
+        opp_hand_count = int(state.get("opponentHandCount", state.get("theirHandCount", 0)))
+        has_go_again = bool(
+            active_chain.get("goAgain")
+            or active_chain.get("hasGoAgain")
+            or "go again" in str(active_chain.get("keywords", [])).lower().replace("_", " ")
+        )
+
+        if self.should_trigger_survival_block(
+            my_hp, opp_power, is_fatal, has_dangerous_on_hit, hand, floating_res,
+            has_go_again=has_go_again, opp_hand_count=opp_hand_count,
+        ):
             return TurnPlan(
                 plan_type="SURVIVAL_BLOCK",
                 can_absorb_damage=False,
@@ -95,15 +120,6 @@ class BruteStrategy(HeroStrategy):
         # 2. MODO LEVIA: PREVENÇÃO DE BLOOD DEBT (CR 8.5.8)
         # Se houver cartas com Blood Debt na banished zone, atacamos com 6+ de poder
         # para ativar a habilidade da Levia e desligar a perda de vida na End Phase!
-        player_banish = state.get("playerBanish", [])
-        blood_debt_count = sum(
-            1 for b in player_banish
-            if isinstance(b, dict) and (
-                "blood debt" in str(b.get("keywords", [])).lower()
-                or "blood debt" in str(b.get("text", "")).lower()
-                or any(k in str(b.get("cardNumber", "")).lower() for k in ["bloodrush", "dreadbore", "shadow", "graven", "howl", "hungering", "convulsion", "unhallowed"])
-            )
-        )
         if blood_debt_count > 0 and not is_fatal:
             smash_card = None
             for c in all_cards:
@@ -168,7 +184,7 @@ class BruteStrategy(HeroStrategy):
                     return TurnPlan(
                         plan_type="PIVOT_BRUTE_SMASH",
                         reserved_card_names=reserved,
-                        can_absorb_damage=True,
+                        can_absorb_damage=(my_hp >= 18 and opp_power <= 5),
                         max_block_cards=max_blocks,
                         offensive_potential=float(smash_card.get("power", 6)),
                         reason=f"Brute pivot smash: holding 6+ power attack {s_name} and pitch for aggressive turn"

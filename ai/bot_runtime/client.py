@@ -387,7 +387,11 @@ class FabBotClient:
                                     self._last_priority_fingerprint = ""
 
                                 if has_priority:
-                                    cur_fp = f"{state.get('turnNo')}_{state.get('turnPhase')}_{len(state.get('playerHand', []))}_{state.get('playerHealth')}_{state.get('opponentHealth')}"
+                                    tp_raw = state.get("turnPhase", "")
+                                    tp_fp = tp_raw.get("turnPhase", "") if isinstance(tp_raw, dict) else str(tp_raw)
+                                    active_chain_fp = state.get("activeChainLink") or {}
+                                    total_def_fp = active_chain_fp.get("totalDefense", 0) if isinstance(active_chain_fp, dict) else 0
+                                    cur_fp = f"{state.get('turnNo')}_{tp_fp}_{len(state.get('playerHand', []))}_{state.get('playerHealth')}_{state.get('opponentHealth')}_{total_def_fp}"
                                     if cur_fp == self._last_priority_fingerprint:
                                         if time.time() - self._last_priority_time > 25.0:
                                             self.error(f"[WATCHDOG PRIORIDADE] Prioridade sem progresso por mais de 25s em {cur_fp}. Gravando anomalia e forçando escape (Mode 99)!")
@@ -408,7 +412,9 @@ class FabBotClient:
                                             except Exception:
                                                 pass
                                             self.send_action(mode=99, button_input="")
+                                            self.declared_blocks_link = set()
                                             self._last_priority_time = time.time()
+                                            continue
                                     else:
                                         self._last_priority_fingerprint = cur_fp
                                         self._last_priority_time = time.time()
@@ -462,10 +468,16 @@ class FabBotClient:
         return lobby_manager.get_opponent_info(self)
 
     def _calculate_sideboard(self):
-        if hasattr(self, '_cached_sideboard') and self._cached_sideboard:
+        opp_hero, opp_class = self.get_opponent_info()
+        cached_hero = getattr(self, "_cached_sideboard_hero", None)
+        if (
+            getattr(self, "_cached_sideboard", None)
+            and cached_hero
+            and cached_hero.lower() != "cardback"
+            and (not opp_hero or opp_hero.lower() == "cardback" or cached_hero == opp_hero)
+        ):
             return self._cached_sideboard
         from ai.sideboard_manager import resolve_sideboard
-        opp_hero, opp_class = self.get_opponent_info()
         sub_obj = resolve_sideboard(
             deck_url=self.deck_url,
             deck_format=self.deck_format,
@@ -477,6 +489,7 @@ class FabBotClient:
             player_id=self.player_id or 1,
         )
         self._cached_sideboard = sub_obj
+        self._cached_sideboard_hero = opp_hero if (opp_hero and opp_hero.lower() != "cardback") else ""
         return sub_obj
 
     def submit_equipment(self):
@@ -765,9 +778,12 @@ class FabBotClient:
         opp_h = safe_int(state.get("opponentHealth"), default=40)
 
         pending = getattr(self, "_pending_shadow", None)
-        if pending and pending[0] is not None:
-            shadow_mode.flush(self, pending, state)
         self._pending_shadow = None
+        if pending and pending[0] is not None:
+            try:
+                shadow_mode.flush(self, pending, state)
+            except Exception as e:
+                self.debug(f"[SHADOW MODE] Erro ao registrar flush: {e}")
         self._last_state = state
 
         # ── Rastreamento Incremental de Anomalias Sim2Real no chatLog ──────────

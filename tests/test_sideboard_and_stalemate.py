@@ -203,6 +203,35 @@ class TestSideboardAndStalemate(unittest.TestCase):
         client_blitz.handle_game_tick(state_turn_46)
         self.assertEqual(client_blitz.metrics["status"], "Finalizada")
 
+    def test_levia_demi_hero_lock_matchup_tech_and_core_blues(self):
+        """Valida Demi-Hero lock, tech anti-Light e preservação de blues core em Levia."""
+        from ai.sideboard_manager import resolve_sideboard
+
+        gm = self.client.get_card_meta
+        for opp_hero, opp_class in (
+            ("levia_shadowborn_abomination", "brute"),
+            ("jarl_vetreidi", "guardian"),
+        ):
+            res = resolve_sideboard("decks/levia.json", "cc", opp_hero, opp_class, gm)
+            self.assertIn("levia_redeemed", res["inventory"])
+            self.assertNotIn("levia_redeemed", res["deck"])
+            self.assertIn("soul_cleaver_red", res["inventory"])
+            self.assertNotIn("soul_cleaver_red", res["deck"])
+            self.assertIn("doomsday_blue", res["deck"])
+            self.assertIn("rites_of_nightfall_blue", res["deck"])
+
+        for opp_hero, opp_class in (
+            ("ser_boltyn_breaker_of_dawn", "warrior"),
+            ("prism_awakener_of_sol", "illusionist"),
+        ):
+            res = resolve_sideboard("decks/levia.json", "cc", opp_hero, opp_class, gm)
+            self.assertIn("levia_redeemed", res["inventory"])
+            self.assertNotIn("levia_redeemed", res["deck"])
+            self.assertIn("soul_cleaver_red", res["deck"])
+            self.assertNotIn("soul_cleaver_red", res["inventory"])
+            self.assertIn("doomsday_blue", res["deck"])
+            self.assertIn("rites_of_nightfall_blue", res["deck"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -259,3 +259,102 @@ def test_boots_of_omniward_not_popped_in_void():
     assert actions_sent[0]["mode"] == 99, f"Esperado passar a reação no vazio, mas executou: {actions_sent[0]}"
 
 
+def test_demi_hero_levia_redeemed_block_zero_and_never_defends():
+    """Demi-Hero (levia_redeemed) sempre extrai block == 0 e nunca é selecionado como bloqueador."""
+    pe = PolicyEngine(hero_name="levia_shadowborn_abomination")
+    info = pe.extract_card_info({"cardNumber": "levia_redeemed", "action": 27})
+    assert info["block"] == 0
+
+    state = {
+        "turnPlayer": 2,
+        "playerID": 1,
+        "playerHealth": 4,
+        "combatChainPower": 6,
+        "activeChainLink": {"cardNumber": "raging_onslaught", "totalPower": 6},
+        "playerHand": [
+            {"cardNumber": "levia_redeemed", "action": 27, "actionDataOverride": "0"},
+            {"cardNumber": "boneyard_marauder_red", "action": 27, "block": 3, "defense": 3, "pitch": 1, "actionDataOverride": "1"},
+        ],
+        "playerArsenal": [],
+        "playerEquipment": [
+            {"cardNumber": "levia_redeemed", "slot": "Demi-Hero", "action": 3, "actionDataOverride": "9"},
+        ],
+    }
+    blocks = pe.select_defense_blocks(state)
+    blocked_names = [b[2].lower() for b in blocks]
+    assert "levia_redeemed" not in blocked_names
+    assert "boneyard_marauder_red" in blocked_names
+
+
+def test_defense_pruner_skips_hand_card_with_explicit_action_zero():
+    """Carta na mão com action == 0 explícito do Talishar (ex: DR em Fase B) é ignorada."""
+    pe = PolicyEngine(hero_name="levia_shadowborn_abomination")
+    state = {
+        "turnPlayer": 2,
+        "playerID": 1,
+        "playerHealth": 5,
+        "combatChainPower": 6,
+        "activeChainLink": {"cardNumber": "raging_onslaught", "totalPower": 6},
+        "playerHand": [
+            {"cardNumber": "fallen_herald_yellow", "action": 0, "block": 3, "defense": 3, "pitch": 2, "actionDataOverride": "0"},
+            {"cardNumber": "boneyard_marauder_red", "action": 27, "block": 3, "defense": 3, "pitch": 1, "actionDataOverride": "1"},
+        ],
+        "playerArsenal": [],
+        "playerEquipment": [],
+    }
+    blocks = pe.select_defense_blocks(state)
+    blocked_names = [b[2].lower() for b in blocks]
+    assert "fallen_herald_yellow" not in blocked_names
+    assert "boneyard_marauder_red" in blocked_names
+
+
+def test_survival_block_final_hand_and_blood_debt_lethality():
+    """Em SURVIVAL_BLOCK (HP crítico ou Blood Debt letal), bloqueia com TODAS as cartas legais + equipamentos."""
+    pe = PolicyEngine(hero_name="levia_shadowborn_abomination")
+
+    # Caso 1: my_hp=6, opp_power=6 (letal direto)
+    state_hp6 = {
+        "turnPlayer": 2,
+        "playerID": 1,
+        "playerHealth": 6,
+        "opponentHealth": 15,
+        "combatChainPower": 6,
+        "activeChainLink": {"cardNumber": "generic_attack", "totalPower": 6},
+        "playerHand": [
+            {"cardNumber": "boneyard_marauder_red", "action": 27, "block": 3, "defense": 3, "power": 6, "pitch": 1, "actionDataOverride": "0"},
+            {"cardNumber": "dread_screamer_blue", "action": 27, "block": 3, "defense": 3, "power": 6, "pitch": 3, "actionDataOverride": "1"},
+        ],
+        "playerArsenal": [],
+        "playerEquipment": [
+            {"cardNumber": "carrion_husk", "slot": "Chest", "action": 3, "defense": 6, "actionDataOverride": "2"},
+        ],
+    }
+    blocks_hp6 = pe.select_defense_blocks(state_hp6)
+    ids_hp6 = {b[1] for b in blocks_hp6}
+    assert ids_hp6 == {"0", "1", "2"}, f"Esperado bloqueio total em HP=6 vs 6, obteve {blocks_hp6}"
+
+    # Caso 2: my_hp=8, opp_power=5, myBloodDebtCount=4, amIBloodDebtImmune=False -> 8 - 5 - 4 = -1 (letal!)
+    state_bd = {
+        "turnPlayer": 2,
+        "playerID": 1,
+        "playerHealth": 8,
+        "opponentHealth": 15,
+        "myBloodDebtCount": 4,
+        "amIBloodDebtImmune": False,
+        "combatChainPower": 5,
+        "activeChainLink": {"cardNumber": "generic_attack", "totalPower": 5},
+        "playerHand": [
+            {"cardNumber": "boneyard_marauder_red", "action": 27, "block": 3, "defense": 3, "power": 6, "pitch": 1, "actionDataOverride": "0"},
+            {"cardNumber": "dread_screamer_blue", "action": 27, "block": 3, "defense": 3, "power": 6, "pitch": 3, "actionDataOverride": "1"},
+        ],
+        "playerArsenal": [],
+        "playerEquipment": [
+            {"cardNumber": "scabskin_leathers", "slot": "Legs", "action": 3, "defense": 2, "actionDataOverride": "2"},
+        ],
+    }
+    blocks_bd = pe.select_defense_blocks(state_bd)
+    ids_bd = {b[1] for b in blocks_bd}
+    assert ids_bd == {"0", "1", "2"}, f"Esperado bloqueio total sob Blood Debt letal, obteve {blocks_bd}"
+
+
+

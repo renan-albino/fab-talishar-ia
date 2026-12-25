@@ -49,8 +49,8 @@ def extract_card_info(card: dict) -> dict:
 
     is_equip_or_weapon = (
         "hammerhead" in card_number
-        or (db_entry and db_entry.get("type") in ("W", "E", "C"))
-        or str(card.get("slot", "")).lower() in ("weapon", "head", "chest", "arms", "legs", "off-hand", "hero")
+        or (db_entry and db_entry.get("type") in ("W", "E", "C", "D"))
+        or str(card.get("slot", "")).lower() in ("weapon", "head", "chest", "arms", "legs", "off-hand", "hero", "demi-hero")
     )
 
     # Inferência de poder por heurística quando ausente no snapshot e banco (somente cartas jogáveis do deck)
@@ -72,7 +72,9 @@ def extract_card_info(card: dict) -> dict:
     # e NUNCA podem ser usados para defender. Flechas (Arrows) POSSUEM defesa legítima (exceto Goldfin Harpoon).
     subtype_str = str((db_entry.get("subtype") if db_entry else "") or card.get("subtype", "")).lower()
     is_non_blocking_type = (
-        any(nb in subtype_str for nb in ["item", "ally", "landmark"])
+        any(nb in subtype_str for nb in ["item", "ally", "landmark", "demi-hero"])
+        or (db_entry and "D" in str(db_entry.get("type", "")).split(","))
+        or "D" in str(card.get("type", "")).upper().split(",")
         or "goldfin" in card_number
         or any(k in card_number for k in [
             "boom_grenade", "convection_amplifier", "penetration_script",

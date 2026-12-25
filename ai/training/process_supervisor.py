@@ -277,7 +277,10 @@ def wait_for_processes(
     finished_indices = set()
     last_activity_time = {idx: time.time() for idx in range(len(active_procs))}
     last_log_sizes = {idx: 0 for idx in range(len(active_procs))}
-    max_overall_timeout = max(timeout, 1800.0) if room_ids else timeout
+    last_state_sigs: Dict[int, Any] = {}
+    last_state_change_time = {idx: time.time() for idx in range(len(active_procs))}
+    state_stagnant_timeout = max(stagnant_timeout, 180.0)
+    max_overall_timeout = max(timeout, 480.0) if room_ids else timeout
     deadline = time.time() + max_overall_timeout
     start_time = time.time()
     last_progress_time = start_time
@@ -300,6 +303,7 @@ def wait_for_processes(
             if idx not in last_activity_time:
                 last_activity_time[idx] = now
                 last_log_sizes[idx] = 0
+                last_state_change_time[idx] = now
 
         all_done = True
         for idx, item in enumerate(procs_snapshot):
@@ -340,8 +344,24 @@ def wait_for_processes(
                     last_activity_time[idx] = now
                     last_log_sizes[idx] = curr_size
 
-                if now - last_activity_time[idx] > stagnant_timeout:
+                # Detectar busy-loop onde logs crescem mas o estado real (turno, HP) congelou
+                telem_chk = get_room_telemetry(r_id)
+                if telem_chk.get("turn") is not None:
+                    sig = (telem_chk.get("turn"), telem_chk.get("p1_hp"), telem_chk.get("p2_hp"))
+                    if last_state_sigs.get(idx) != sig:
+                        last_state_sigs[idx] = sig
+                        last_state_change_time[idx] = now
+                else:
+                    last_state_change_time[idx] = now
+
+                if (now - last_activity_time[idx] > stagnant_timeout) or (
+                    now - last_state_change_time.get(idx, now) > state_stagnant_timeout
+                ):
                     # Esta sala específica travou! Encerrar cirurgicamente apenas os processos desta sala
+                    print(
+                        f"[Treinador] ⚠ Sala {r_id[:12]} estagnada (sem avanço de estado/log). Encerrando cirurgicamente...",
+                        flush=True,
+                    )
                     if isinstance(item, (list, tuple)):
                         for p in item:
                             terminate_process_cleanly(p)

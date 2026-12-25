@@ -64,10 +64,42 @@ def select_defense_blocks(engine: Any, state: dict, value_uncertainty: Optional[
         or "phantasm" in str(active_chain.get("keywords", [])).lower()
     )
 
-    is_fatal = (my_hp - opp_power) <= 0
+    if state.get("amIBloodDebtImmune"):
+        blood_debt_dmg = 0
+    elif state.get("myBloodDebtCount") is not None:
+        blood_debt_dmg = int(state.get("myBloodDebtCount") or 0)
+    else:
+        blood_debt_dmg = sum(
+            1 for b in (state.get("playerBanish") or [])
+            if isinstance(b, dict) and (
+                cards_db.get(str(b.get("cardNumber", "")).lower(), {}).get("has_blood_debt")
+                or "blood debt" in str(b.get("keywords", [])).lower()
+                or "blood debt" in str(b.get("text", "")).lower()
+            )
+        )
+    arcane_dmg = int(getattr(arena_ctx, "total_concurrent_arcane_damage", 0) or 0) + int(state.get("arcaneDamage", 0) or 0)
+    is_fatal = bool(getattr(arena_ctx, "is_lethal_danger", False)) or (my_hp - opp_power - arcane_dmg - blood_debt_dmg) <= 0
+
+    opp_hand_count_eval = int(state.get("opponentHandCount", state.get("theirHandCount", 0)))
+    has_go_again = bool(
+        active_chain.get("goAgain")
+        or active_chain.get("hasGoAgain")
+        or db_incoming.get("has_go_again")
+        or "go again" in incoming_text
+        or "go again" in str(active_chain.get("keywords", [])).lower().replace("_", " ")
+    )
+
+    turn_plan = engine.strategy.analyze_turn_plan(state)
+    is_survival_mode = (
+        is_fatal
+        or my_hp <= 6
+        or (my_hp <= 10 and has_go_again and opp_hand_count_eval >= 1)
+        or (turn_plan is not None and turn_plan.plan_type == "SURVIVAL_BLOCK" and my_hp <= 12)
+    )
+
     from .on_hit_evaluator import estimate_on_hit_value
     on_hit_ev = estimate_on_hit_value(incoming_name, state)
-    if not is_fatal and my_hp > 4 and on_hit_ev > 0 and not is_ally_incoming and not is_first_turn_of_game and not has_phantasm:
+    if not is_survival_mode and my_hp > 4 and on_hit_ev > 0 and not is_ally_incoming and not is_first_turn_of_game and not has_phantasm:
         import math
         cards_needed = math.ceil(opp_power / 3.0)
         offensive_value_lost = cards_needed * 3.5
@@ -75,8 +107,6 @@ def select_defense_blocks(engine: Any, state: dict, value_uncertainty: Optional[
         if offensive_value_lost > (on_hit_ev + opp_power) * uncertainty_safety:
             return []
 
-    opp_hand_count_eval = int(state.get("opponentHandCount", state.get("theirHandCount", 0)))
-    has_go_again = bool(active_chain.get("goAgain") or "go again" in incoming_text or "go again" in str(active_chain.get("keywords", [])).lower().replace("_", " "))
     is_early_chain_no_onhit = (
         int(state.get("currentChainLink", 1)) == 1
         and opp_hand_count_eval >= 1
@@ -122,7 +152,6 @@ def select_defense_blocks(engine: Any, state: dict, value_uncertainty: Optional[
     )
 
     # ── 3.1 Detecção Holística de Plano de Turno e Pivot ────────
-    turn_plan = engine.strategy.analyze_turn_plan(state)
     is_heavy_hero = getattr(engine.strategy, "is_heavy_hero", False)
     current_turn = int(state.get("turnNo", state.get("currentTurn", 1)))
 
@@ -165,6 +194,8 @@ def select_defense_blocks(engine: Any, state: dict, value_uncertainty: Optional[
 
     block_candidates = []
     for idx, c in enumerate(hand):
+        if "action" in c and int(c.get("action") or 0) == 0:
+            continue
         info = engine.extract_card_info(c)
         if info["block"] <= 0:
             continue
@@ -191,6 +222,9 @@ def select_defense_blocks(engine: Any, state: dict, value_uncertainty: Optional[
             c_db = cards_db.get(c_slug, {})
         c_type = str(c.get("type") or c_db.get("type", "")).upper()
         c_subtype = str(c.get("subtype") or c_db.get("subtype", "")).lower()
+        c_slot = str(c.get("slot") or c_db.get("slot", "")).lower()
+        if "D" in c_type.split(",") or c_slot in ("demi-hero", "demi_hero") or "demi-hero" in c_subtype:
+            continue
         c_class = str(c.get("class") or c_db.get("class", "")).upper()
         hero_class = str(getattr(engine, "hero_class", "") or state.get("playerClass", "") or state.get("heroClass", "")).upper()
         is_illusionist = "ILLUSIONIST" in c_class or "ILLUSIONIST" in hero_class
@@ -224,16 +258,17 @@ def select_defense_blocks(engine: Any, state: dict, value_uncertainty: Optional[
             or any(r.lower() == c_clean_name for r in turn_plan.reserved_card_names)
             or (c_clean_name in getattr(turn_plan, "key_cards", set()))
         )
-        if is_first_turn_of_game and not has_inertia:
-            # Turno 0: Preservar apenas cartas verdadeiramente insubstituíveis (peça única de combo),
-            # enquanto todas as demais cartas da mão bloqueiam até cobrir opp_power.
-            if is_reserved and not is_phantasm_popper:
-                score -= 150.0
-        elif is_reserved and turn_plan.can_absorb_damage and not is_phantasm_popper:
-            # Se o plano determinou absorver dano para pivotar, peças reservadas
-            # NUNCA bloqueiam a menos que estejamos sob risco letal iminente
-            if my_hp > 6 and not (has_dangerous_on_hit and opp_power >= my_hp):
-                score -= 150.0
+        if not is_survival_mode:
+            if is_first_turn_of_game and not has_inertia:
+                # Turno 0: Preservar apenas cartas verdadeiramente insubstituíveis (peça única de combo),
+                # enquanto todas as demais cartas da mão bloqueiam até cobrir opp_power.
+                if is_reserved and not is_phantasm_popper:
+                    score -= 150.0
+            elif is_reserved and turn_plan.can_absorb_damage and not is_phantasm_popper:
+                # Se o plano determinou absorver dano para pivotar, peças reservadas
+                # NUNCA bloqueiam a menos que estejamos sob risco letal iminente
+                if my_hp > 6 and not (has_dangerous_on_hit and opp_power >= my_hp):
+                    score -= 150.0
 
         # ── Custo de Oportunidade Dinâmico de Bloqueio (Felt Table & AI Unsheathed)
         opp_cost = 0.0
@@ -287,7 +322,7 @@ def select_defense_blocks(engine: Any, state: dict, value_uncertainty: Optional[
             elif info["power"] >= 5 or (info["pitch"] == 1 and info["power"] >= 4):
                 hand_cost = 5.0 + opp_cost
 
-        if score > -100.0 and info["block"] > 0:
+        if (score > -100.0 or is_survival_mode) and info["block"] > 0:
             block_candidates.append({
                 "type": "block", "score": score, "idx": idx, "slot_idx": idx, "card_id": c_id,
                 "name": info["name"], "mode": c_action, "block": info["block"],
@@ -449,13 +484,12 @@ def select_defense_blocks(engine: Any, state: dict, value_uncertainty: Optional[
         # Se o ataque NÃO possui efeito On-Hit (nem na carta e nem na arena) e nossa vida está saudável (HP > 12),
         # armaduras em geral não devem ser gastas para mitigar dano comum!
         is_safe_multiuse_temper = is_evo and has_temp and effective_block > 1
-        if on_hit_threat == 0.0 and arena_ctx.extra_on_hit_damage == 0 and my_hp > 12 and not has_piercing:
+        if not is_survival_mode and on_hit_threat == 0.0 and arena_ctx.extra_on_hit_damage == 0 and my_hp > 12 and not has_piercing:
             if not ((is_crown and is_awkward_hand) or is_safe_multiuse_temper):
                 continue
 
         # Preservação polimórfica de equipamentos vitais (ex: Evos com Temper de Teklovossen)
-        is_fatal = (my_hp - opp_power) <= 0
-        if engine.strategy.should_preserve_equipment_on_block(eq_name, eq, state, opp_power, is_fatal):
+        if not is_survival_mode and engine.strategy.should_preserve_equipment_on_block(eq_name, eq, state, opp_power, is_fatal):
             continue
 
         has_active_ability = bool(db_entry.get("ability_cost") is not None or any(k in eq_name for k in [
@@ -479,7 +513,7 @@ def select_defense_blocks(engine: Any, state: dict, value_uncertainty: Optional[
             if is_arsenal_threat:
                 eq_score += 35.0  # Prioridade máxima: salva o Arsenal de destruição/on-hit e puxa carta nova
                 eq_cost = 1.0
-            elif my_hp <= 6 or (has_dangerous_on_hit and opp_power >= my_hp):
+            elif is_survival_mode or my_hp <= 6 or (has_dangerous_on_hit and opp_power >= my_hp):
                 eq_score += 20.0  # Modo sobrevivência: salva vida crítica
                 eq_cost = 1.5
             elif has_dangerous_on_hit and not (any(k in incoming_name for k in ["command_and_conquer", "leave_no_witnesses", "wreck_havoc", "eradicate"]) and not has_arsenal):
@@ -513,7 +547,7 @@ def select_defense_blocks(engine: Any, state: dict, value_uncertainty: Optional[
             if is_early_chain_no_onhit:
                 eq_score -= 8.0
             if has_active_ability:
-                if my_hp <= 6 or (has_dangerous_on_hit and opp_power >= my_hp):
+                if is_survival_mode or my_hp <= 6 or (has_dangerous_on_hit and opp_power >= my_hp):
                     eq_score += 2.0  # Modo Sobrevivência: salva vida a qualquer custo
                     eq_cost = 6.0
                 else:
@@ -536,7 +570,7 @@ def select_defense_blocks(engine: Any, state: dict, value_uncertainty: Optional[
             else:
                 eq_score -= 6.0
 
-        if eq_score <= -20.0 and my_hp > 6:
+        if eq_score <= -20.0 and not is_survival_mode and my_hp > 6:
             continue
 
         c_id = eq.get("actionDataOverride") or str(eq_idx)
@@ -556,7 +590,7 @@ def select_defense_blocks(engine: Any, state: dict, value_uncertainty: Optional[
 
     # ── 3.2 Otimização de Subconjunto Mínimo de Defesa (Knapsack Breakpoint) ──
     from .knapsack_solver import solve_knapsack_defense
-    knapsack_result = solve_knapsack_defense(
+    knapsack_result = [] if is_survival_mode else solve_knapsack_defense(
         block_candidates=block_candidates,
         opp_power=opp_power,
         my_hp=my_hp,
@@ -583,7 +617,7 @@ def select_defense_blocks(engine: Any, state: dict, value_uncertainty: Optional[
         try:
             import numpy as np
             from ai.env.decision import build_decision
-            decision = build_decision(state, block_candidates, phase="B", player_id=getattr(engine, "player_id", 1))
+            decision = build_decision(state, block_candidates, phase="B", player_id=getattr(engine, "player_id", 1), include_pass=False)
             if hasattr(engine.model, "evaluate_decision"):
                 try:
                     eval_res = engine.model.evaluate_decision(decision, str(getattr(engine, "device", "cpu")))
@@ -684,7 +718,9 @@ def select_defense_blocks(engine: Any, state: dict, value_uncertainty: Optional[
     current_blocked = 0
 
     # Limite máximo de cartas da MÃO para bloquear
-    if is_first_turn_of_game:
+    if is_survival_mode:
+        max_hand_blocks = len(hand)  # Modo Sobrevivência (Bloqueio total)
+    elif is_first_turn_of_game:
         max_hand_blocks = len(block_candidates)
     elif my_hp <= 8 or arena_ctx.is_lethal_danger or (has_dangerous_on_hit and opp_power >= my_hp) or (my_hp <= 10 and has_go_again and opp_hand_count_eval >= 1):
         max_hand_blocks = len(block_candidates)  # Modo Sobrevivência (Bloqueio total)
@@ -731,11 +767,11 @@ def select_defense_blocks(engine: Any, state: dict, value_uncertainty: Optional[
             continue
 
         # Poda de Bloqueio Ineficiente com Block <= 2 quando o plano é absorver dano:
-        if not is_first_turn_of_game and turn_plan.can_absorb_damage and not is_equip and item["block"] <= 2 and my_hp > 12 and not is_popper:
+        if not is_survival_mode and not is_first_turn_of_game and turn_plan.can_absorb_damage and not is_equip and item["block"] <= 2 and my_hp > 12 and not is_popper:
             continue
 
         # Poda de Bloqueio Ineficiente: Não bloqueia se score for muito negativo com HP alto
-        if not is_first_turn_of_game and not has_inertia and my_hp > 15 and item["score"] < 0 and not has_dangerous_on_hit and not is_popper:
+        if not is_survival_mode and not is_first_turn_of_game and not has_inertia and my_hp > 15 and item["score"] < 0 and not has_dangerous_on_hit and not is_popper:
             continue
 
         # Bloodrot Pox (CR 8.6.20): Prevenção de morte por dano de Bloodrot na End Phase
@@ -769,7 +805,7 @@ def select_defense_blocks(engine: Any, state: dict, value_uncertainty: Optional[
         # ── Defesa Mínima Viável (FaB Minimum Viable Defense / Preservação de Contra-Ataque) ──
         remaining_dmg = max(0, opp_power - current_blocked)
         projected_hp = my_hp - remaining_dmg
-        if not is_first_turn_of_game and current_blocked > 0 and turn_plan.plan_type not in ("DEFENSIVE_TRAP", "FULL_DEFENSE"):
+        if not is_survival_mode and not is_first_turn_of_game and current_blocked > 0 and turn_plan.plan_type not in ("DEFENSIVE_TRAP", "FULL_DEFENSE"):
             remaining_hand = len(hand) - hand_blocks_count
             # Se o ataque ameaça destruir Arsenal mas não temos cartas no Arsenal, o on-hit é inócuo
             arsenal_cards = state.get("playerArsenal") or state.get("playerArse") or []
@@ -779,15 +815,16 @@ def select_defense_blocks(engine: Any, state: dict, value_uncertainty: Optional[
             )
             # Não aborta bloqueio para preservar mão se o oponente tem Go-Again e cartas na mão quando estamos em zona de risco (my_hp <= 10)
             is_chain_threat = (has_go_again and opp_hand_count_eval >= 1) or (opp_power >= my_hp - 2)
-            if projected_hp >= 2 and remaining_hand <= 1 and not is_real_on_hit and not (my_hp <= 10 and is_chain_threat):
-                # Preserva a última carta da mão para poder dar pitch / jogar ação ofensiva
-                break
-            elif projected_hp >= 1 and opp_hp <= 4 and remaining_hand <= 1:
-                # Risco tático de vitória: aceita dano residual seguro para garantir o swing letal!
-                break
+            if is_hand and blood_debt_dmg == 0:
+                if projected_hp >= 2 and remaining_hand <= 1 and not is_real_on_hit and not (my_hp <= 10 and is_chain_threat):
+                    # Preserva a última carta da mão para poder dar pitch / jogar ação ofensiva
+                    break
+                elif projected_hp >= 1 and opp_hp <= 4 and remaining_hand <= 1:
+                    # Risco tático de vitória: aceita dano residual seguro para garantir o swing letal!
+                    break
 
         # ── Poda de Overblocking Exato:
-        if current_blocked >= opp_power and my_hp > 6:
+        if not is_survival_mode and current_blocked >= opp_power and my_hp > 6:
             break
 
     # Pós-processamento Piercing (CR 8.5.21): Se apenas peças de equipamento foram selecionadas

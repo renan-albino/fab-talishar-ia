@@ -1325,3 +1325,63 @@ def test_create_human_vs_bot_match_preserves_external_urls():
         deck_idx = bot_cmd.index("--deck")
         assert bot_cmd[deck_idx + 1] == "decks/boltyn.json"
 
+
+# ==============================================================================
+# PARTE 10: TESTES DE DETECÇÃO DE OPONENTE (theirHero / CardBack) E CACHE SIDEBOARD
+# ==============================================================================
+
+def test_get_opponent_info_reads_their_hero():
+    """Valida que get_opponent_info lê theirHero prioritariamente."""
+    client = DummyBotClient(player_id=1)
+    client.get_card_meta = MagicMock(return_value={"class": "Guardian"})
+    mock_resp = MagicMock(spec=requests.Response)
+    mock_resp.status_code = 200
+    mock_resp.json.return_value = {"theirHero": "bravo_showstopper"}
+    client.session.post.return_value = mock_resp
+
+    hero, cls = lobby_manager.get_opponent_info(client)
+    assert hero == "bravo_showstopper"
+    assert cls == "guardian"
+
+
+def test_get_opponent_info_ignores_cardback():
+    """Valida que CardBack (case-insensitive) é tratado como oponente desconhecido."""
+    client = DummyBotClient(player_id=1)
+    mock_resp = MagicMock(spec=requests.Response)
+    mock_resp.status_code = 200
+    mock_resp.json.return_value = {"theirHero": "CardBack", "player2": {"hero": "cardback"}}
+    client.session.post.return_value = mock_resp
+
+    hero, cls = lobby_manager.get_opponent_info(client)
+    assert hero == ""
+    assert cls == ""
+
+
+def test_calculate_sideboard_refreshes_cache_when_opponent_hero_appears():
+    """Valida que _calculate_sideboard recalcula se o herói oponente era desconhecido/CardBack."""
+    from ai.bot_runtime.client import FabBotClient
+
+    bot = FabBotClient.__new__(FabBotClient)
+    bot.deck_url = "decks/kayo.json"
+    bot.deck_format = "cc"
+    bot.game_id = "1234"
+    bot.player_id = 2
+    bot.log = MagicMock()
+    bot.get_card_meta = MagicMock(return_value={})
+    bot.get_opponent_info = MagicMock(side_effect=[
+        ("", ""),
+        ("bravo_showstopper", "guardian"),
+        ("bravo_showstopper", "guardian"),
+    ])
+
+    with patch("ai.sideboard_manager.resolve_sideboard", side_effect=[{"eq": "default"}, {"eq": "vs_bravo"}]) as mock_res:
+        first = bot._calculate_sideboard()
+        second = bot._calculate_sideboard()
+        third = bot._calculate_sideboard()
+
+    assert first == {"eq": "default"}
+    assert second == {"eq": "vs_bravo"}
+    assert third == {"eq": "vs_bravo"}
+    assert mock_res.call_count == 2
+
+

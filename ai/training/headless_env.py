@@ -175,9 +175,12 @@ class HeadlessSelfPlayLoop:
 
             slot = str(meta.get("slot", ""))
             ctype = str(meta.get("type", ""))
+            subtype_low = str(meta.get("subtype", "")).lower()
 
             if slot == "Hero" or ctype == "C":
                 hero_meta = meta
+            elif slot == "Demi-Hero" or "D" in ctype.split(",") or "demi-hero" in subtype_low:
+                continue
             elif ctype == "W" or slot in ("Weapon", "Weapons"):
                 weapons.append(meta)
             elif ctype == "E" or slot in ("Head", "Chest", "Arms", "Legs", "Off-Hand", "Quiver"):

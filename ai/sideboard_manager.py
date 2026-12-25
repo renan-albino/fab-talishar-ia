@@ -30,16 +30,25 @@ def resolve_sideboard(
     """
     is_cc = deck_format.lower() in ("cc", "compcc", "llcc", "compllcc", "futurecc", "futurell", "gage")
     
-    # Detecção dinâmica de dano arcano via classes, keywords e texto da carta de herói
+    # Detecção dinâmica de traits e dano arcano via classes, talent, keywords e texto da carta de herói
     opp_meta = get_card_meta(opp_hero) if opp_hero else {}
     opp_classes = [str(c).lower() for c in opp_meta.get("classes", [])] + [str(c).lower() for c in opp_meta.get("types", [])]
+    opp_class_str = f"{opp_class or ''} {opp_meta.get('class', '')}".upper()
+    opp_talent = str(opp_meta.get("talent", "")).upper()
     opp_text = str(opp_meta.get("text", "")).lower()
     opp_keywords = [str(k).lower() for k in opp_meta.get("keywords", [])]
 
-    is_arcane_class = any(ac in opp_class.lower() for ac in ("wizard", "runeblade")) or any(ac in opp_classes for ac in ("wizard", "runeblade"))
+    is_light = "LIGHT" in opp_talent
+    is_shadow = "SHADOW" in opp_talent
+    is_illusionist = "ILLUSIONIST" in opp_class_str or "illusionist" in opp_classes
+    is_arcane_class = (
+        "WIZARD" in opp_class_str
+        or "RUNEBLADE" in opp_class_str
+        or any(ac in opp_classes for ac in ("wizard", "runeblade"))
+    )
     is_arcane_meta = "arcane" in opp_text or "runechant" in opp_text or any("arcane" in k or "runechant" in k for k in opp_keywords)
     arcane_heroes = ("kano", "iyslander", "oscilio", "verdance", "blaze", "chane", "viserai", "briar", "vynnset", "florian", "aurora", "emperor")
-    is_arcane = is_arcane_class or is_arcane_meta or any(ah in opp_hero.lower() for ah in arcane_heroes)
+    is_arcane = is_arcane_class or is_arcane_meta or any(ah in (opp_hero or "").lower() for ah in arcane_heroes)
 
     # Detecção dinâmica de fadiga baseada no histórico de turnos médios do oponente (SQLite)
     is_fatigue = False
@@ -111,11 +120,15 @@ def resolve_sideboard(
             continue
         meta = get_card_meta(cid)
         slot = meta.get("slot", "Deck")
+        ctype = str(meta.get("type", ""))
         subtype = str(meta.get("subtype", "")).lower()
+        is_demi_hero = slot == "Demi-Hero" or "D" in ctype.split(",") or "demi-hero" in subtype
 
         if slot == "Hero":
             if not hero:
                 hero = cid
+        elif is_demi_hero:
+            inv.extend([cid] * tot)
         elif slot == "Head":
             base_head_cands.append(cid)
         elif slot == "Chest":
@@ -143,16 +156,19 @@ def resolve_sideboard(
     # ── Resolução Inteligente de Equipamentos ─────────────
     def has_arcane_barrier(cid, meta):
         text = str(meta.get("text", "")).lower()
+        name = str(meta.get("name", "")).lower()
         keywords = str(meta.get("keywords", "")).lower()
         return bool(
             meta.get("has_arcane_barrier")
             or "arcane barrier" in text
             or "spellvoid" in text
+            or "spellvoid" in name
             or "quell" in text
             or "ward" in text
             or "arcane_barrier" in keywords
             or "spellvoid" in keywords
             or "nullrune" in cid
+            or "nullrune" in name
         )
 
     def score_equipment(cid, is_arcane):
@@ -284,42 +300,21 @@ def resolve_sideboard(
         for item in inv:
             meta = get_card_meta(item)
             slot = meta.get("slot", "")
-            text = meta.get("text", "").lower()
-            name = meta.get("name", "").lower()
-            keywords = [k.lower() for k in meta.get("keywords", [])]
-            is_arcane_item = (
-                "arcane barrier" in text
-                or "nullrune" in name
-                or "quelling" in text
-                or "spellvoid" in text
-                or "spellvoid" in name
-                or any("spellvoid" in k or "arcane" in k for k in keywords)
-            )
-            if slot in equip_slots and is_arcane_item:
+            if slot in equip_slots and has_arcane_barrier(item, meta):
                 old_item = equip_slots[slot]
-                if old_item:
-                    new_inv.append(old_item)
-                equip_slots[slot] = item
+                if not old_item or score_equipment(item, True) > score_equipment(old_item, True):
+                    if old_item:
+                        new_inv.append(old_item)
+                    equip_slots[slot] = item
+                else:
+                    new_inv.append(item)
             else:
                 new_inv.append(item)
         head, chest, arms, legs = equip_slots.get("Head", ""), equip_slots.get("Chest", ""), equip_slots.get("Arms", ""), equip_slots.get("Legs", "")
         inv = new_inv
 
         for eq in [head, chest, arms, legs] + weapons:
-            if not eq:
-                continue
-            meta = get_card_meta(eq)
-            text = meta.get("text", "").lower()
-            name = meta.get("name", "").lower()
-            keywords = [k.lower() for k in meta.get("keywords", [])]
-            if (
-                "arcane barrier" in text
-                or "nullrune" in name
-                or "quelling" in text
-                or "spellvoid" in text
-                or "spellvoid" in name
-                or any("spellvoid" in k or "arcane" in k for k in keywords)
-            ):
+            if eq and has_arcane_barrier(eq, get_card_meta(eq)):
                 equipped_arcane_count += 1
 
     flat_deck = main_cards
@@ -331,35 +326,56 @@ def resolve_sideboard(
             power = int(meta.get("power", 0)) if str(meta.get("power", 0)).isdigit() else 0
             text = str(meta.get("text", "")).lower()
             name = str(meta.get("name", "")).lower()
+            cid_low = cid.lower()
+            ctype = str(meta.get("type", "")).upper()
 
-            # Cartas de prevenção ou resposta arcana (Oasis Respite, Peace of Mind, Spellvoid, Arcane Barrier)
+            tech_delta = 0.0
+            is_mismatched_tech = False
+            if any(k in cid_low for k in ("soul_cleaver", "soul_reaping", "pierce_reality")):
+                tech_delta += 50.0 if is_light else -50.0
+                if not is_light:
+                    is_mismatched_tech = True
+            if any(k in cid_low for k in ("dam_the_shadowake", "lay_to_rest")):
+                tech_delta += 50.0 if is_shadow else -50.0
+                if not is_shadow:
+                    is_mismatched_tech = True
+
             is_anti_arcane = (
                 "arcane barrier" in text
                 or "spellvoid" in text
                 or ("prevent" in text and "arcane" in text)
-                or "oasis respite" in name or "oasis respite" in cid
-                or "peace of mind" in name or "peace of mind" in cid
+                or "oasis_respite" in cid_low or "oasis respite" in name
+                or "peace_of_mind" in cid_low or "peace of mind" in name
             )
-            if is_arcane:
-                if is_anti_arcane:
-                    return 200 + power + defense
-                if equipped_arcane_count >= 2:
-                    if pitch == 3:
-                        return 100 + power + defense
-                else:
-                    if pitch == 3:
-                        return (defense * 2) + power - 10
-            elif is_fatigue:
-                return (defense * 10.0) + (power * 2.0) + (5.0 if pitch == 3 else 0.0)
+            if is_anti_arcane:
+                tech_delta += 40.0 if is_arcane else -30.0
+                if not is_arcane:
+                    is_mismatched_tech = True
 
-            return power + defense + (3 - pitch)
+            engine_bonus = 12.0 if (ctype in ("A", "I") and power == 0 and not is_mismatched_tech) else 0.0
+            pitch_val = 4.0 if pitch == 3 else max(0.0, float(3 - pitch))
+
+            if is_arcane:
+                if equipped_arcane_count >= 2 and pitch == 3:
+                    return 100.0 + power + defense + tech_delta + engine_bonus
+                if pitch == 3:
+                    return (defense * 2.0) + power + tech_delta + engine_bonus
+            elif is_fatigue:
+                return (defense * 10.0) + (power * 2.0) + (5.0 if pitch == 3 else 0.0) + tech_delta + engine_bonus
+
+            return float(power + defense) + pitch_val + tech_delta + engine_bonus
 
         flat_deck.sort(key=card_score, reverse=True)
         inv.extend(flat_deck[min_main:])
         flat_deck = flat_deck[:min_main]
     elif len(flat_deck) < min_main:
         needed = min_main - len(flat_deck)
-        deck_inv = [i for i in inv if get_card_meta(i).get("slot", "Deck") == "Deck"]
+        deck_inv = [
+            i for i in inv
+            if get_card_meta(i).get("slot", "Deck") == "Deck"
+            and "D" not in str(get_card_meta(i).get("type", "")).split(",")
+            and "demi-hero" not in str(get_card_meta(i).get("subtype", "")).lower()
+        ]
         if len(deck_inv) >= needed:
             flat_deck.extend(deck_inv[:needed])
             for c in deck_inv[:needed]:

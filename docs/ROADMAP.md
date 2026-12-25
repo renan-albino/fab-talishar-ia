@@ -15,7 +15,7 @@ Este documento estabelece o direcionamento estratégico, as metas de evolução 
 - [x] **Ferramentas CLI de Automação**: Utilitários operacionais em `.agents/skills/automated-tasks/scripts/` (`validate_decks.py`, `benchmark_mcts.py`, `healthcheck_talishar.py`, `run_smoke_tests.py`, `diagnose_sim2real.py` e `run_headless_tournament.py`) e suíte periódica `scripts/run_test_health_suite.py`.
 - [x] **Rede Neural v2 (FaBCardTransformerNetwork - ADR-0007)**: Substituição completa do antigo MLP de 192 entradas por arquitetura Transformer com Self/Cross-Attention (4x dim_feedforward), alvos auxiliares KataGo e embeddings densos em $O(1)$.
 - [x] **Compreensão Semântica Genérica de Arena**: Extração automatizada de 5.424 cartas (`data/fab_cards_db.json`) e 5.290 cartas semânticas (`data/fab_card_semantics.json`), percepção holística de ameaças de arena e poda adaptativa sem hardcodes nominais (incluindo regra dinâmica aggro/combo via DB).
-- [x] **Consolidação e Higienização da Suíte de Testes**: Eliminação de testes redundantes, isolamento hermético em `tests/conftest.py` (`FAB_LOGS_DIR`, `FAB_CHECKPOINT_DIR`, `FAB_REPLAY_BUFFER_PATH`, frozen `SETTINGS`) e padronização semântica de arquivos, totalizando 628 testes canônicos robustos e centralizados em `PROJECT_ROOT`.
+- [x] **Consolidação e Higienização da Suíte de Testes**: Eliminação de testes redundantes, isolamento hermético em `tests/conftest.py` (`FAB_LOGS_DIR`, `FAB_CHECKPOINT_DIR`, `FAB_REPLAY_BUFFER_PATH`, frozen `SETTINGS`) e padronização semântica de arquivos, totalizando 638 testes canônicos robustos e centralizados em `PROJECT_ROOT`.
 - [x] **Validador Pré-Push & CI Local Incremental**: Script `scripts/verify_ci.sh` e hook `pre-push` que replica localmente 100% da esteira do GitHub Actions (Pytest, ISMCTS dry-run, template diff e Vite build) com detecção inteligente de diffs (economizando tempo em builds do Vite e testes de docs).
 - [x] **Busca Rápida & Prevenção de Grep Cego**: Ferramenta `scripts/fast_search.py` com poda automática de pastas pesadas e diretivas em `.agents/rules/search_guidelines.md` e `AGENTS.template.md`.
 - [x] **Sincronização Upstream & Changelog Automatizado**: Sincronização automatizada com repositórios oficiais do Talishar (`prepare_environment.py --update-upstream` e `start.sh --update`), reaplicação de patches da IA e rastreamento de versões em `docs/talishar_upstream_changelog.md`.
@@ -73,7 +73,7 @@ $$\text{Cobertura Global} = \frac{\text{Linhas Executadas pelos Testes}}{\text{T
 | **Sprint 4: Sideboard Data-Driven & Incerteza Bayesiana (ADR-0019)** | 574 testes | 6.735 / 8.780 | 2.045 | 76,7% | 98% |
 | **Auditoria Holística, Multi-Tick Sim2Real & Isolamento (ADR-0020)** | 581 testes | 6.810 / 8.820 | 2.010 | 77,2% | 99% |
 | **Arquitetura Pointer, Single-Tree IS-MCTS & Passos 6–9 (ADR-0021)** | 615 testes | — | — | — | 99% |
-| **Auditoria de Fidelidade RL, Sim2Real & Higiene (ADR-0022 - Atual)** | **628 testes** | — | — | — | **99%** |
+| **Estabilidade Human-vs-Bot, Sideboard Demi-Hero/Tech & Sobrevivência (Atual)** | **638 testes** | — | — | — | **100%** |
 
 ---
 

@@ -394,7 +394,7 @@ Para garantir que todos os módulos de IA, simulador, ISMCTS, podas táticas e e
 ```bash
 ./venv/bin/pytest
 ```
-*(Todos os 628 testes automatizados executam e passam em ~50 segundos, isolados nativamente via `pytest.ini` e `tests/conftest.py`).*
+*(Todos os 638 testes automatizados executam e passam em ~50 segundos, isolados nativamente via `pytest.ini` e `tests/conftest.py`).*
 
 ---
 
@@ -472,7 +472,7 @@ Você também pode executar o script manualmente a qualquer momento quando quise
 O Git Hook `pre-push` é executado automaticamente a cada `git push` para garantir que falhas nunca cheguem ao repositório remoto ou quebrem o GitHub Actions. Ele executa:
 1. **Sintaxe Completa Python** (`compileall`).
 2. **Dry-Run do ISMCTS** (`scripts/analyze_ismcts.py --dry-run`).
-3. **Execução da Suíte de Testes** (`pytest tests/`, 628 testes) [Incremental: pula se apenas documentação foi alterada].
+3. **Execução da Suíte de Testes** (`pytest tests/`, 638 testes) [Incremental: pula se apenas documentação foi alterada].
 4. **Verificação de Sincronização dos Templates** (`prepare_environment.py --export-templates` & diff).
 5. **Build de Produção do Frontend Vite** (`npx vite build`) [Incremental: pula se não houve alterações no frontend].
 
@@ -567,7 +567,7 @@ Para evitar travamento de processos e estouro de buffer causados por buscas recu
 │   ├── manage_state.py       # Gestão de checkpoints compactos, releases e reset com backup
 │   ├── clean_training_state.py # Limpeza atômica e reset (--full-reset com checkpoints e logs)
 │   └── sync_talishar_backend.py # Sincronização com containers Docker
-├── tests/                    # Suíte completa de 628 testes automatizados (pytest)
+├── tests/                    # Suíte completa de 638 testes automatizados (pytest)
 │   ├── test_all_hero_strategies.py # Cobertura de todas as estratégias de heróis
 │   ├── test_hero_hierarchical_strategies.py # Testes de planos de turno e decisões
 │   ├── test_equipment_defense_and_abilities.py # Testes de ativação e bloqueio

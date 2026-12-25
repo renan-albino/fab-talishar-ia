@@ -69,9 +69,14 @@ def validate_deck_against_db(deck_obj: dict) -> tuple[bool, list[str], dict]:
         else:
             meta = db[cid]
             slot = meta.get("slot", "Deck")
-            if slot == "Hero" or meta.get("type") == "C":
+            ctype = str(meta.get("type", ""))
+            subtype_low = str(meta.get("subtype", "")).lower()
+            is_demi_hero = slot == "Demi-Hero" or "D" in ctype.split(",") or "demi-hero" in subtype_low
+            if slot == "Hero" or ctype == "C":
                 heroes.append(cid)
                 slots["Hero"].append(cid)
+            elif is_demi_hero:
+                slots.setdefault("Demi-Hero", []).append((cid, tot))
             elif slot in ("Head", "Chest", "Arms", "Legs", "Weapon", "Off-Hand", "Equipment"):
                 slots[slot].append((cid, tot))
             else:

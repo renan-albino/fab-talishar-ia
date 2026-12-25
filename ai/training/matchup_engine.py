@@ -62,6 +62,14 @@ class RoundRobinMatchupEngine:
             self.rng.shuffle(pairs)
             return collections.deque(pairs)
 
+        if mode == "focus":
+            anchor = pool[0]
+            pairs = [(anchor, anchor)]
+            for opp in pool[1:]:
+                pairs.extend([(anchor, opp), (opp, anchor)])
+            self.rng.shuffle(pairs)
+            return collections.deque(pairs)
+
         pairs = []
         for i in range(len(pool)):
             for j in range(len(pool)):
@@ -92,7 +100,11 @@ class RoundRobinMatchupEngine:
                 else:
                     return (pool[0], pool[0])
 
-            normalized_pool = sorted(list(pool))
+            normalized_pool = (
+                [pool[0]] + sorted(d for d in pool[1:] if d != pool[0])
+                if mode == "focus"
+                else sorted(list(pool))
+            )
             weights_key = (
                 tuple((d, round(max(0.25, float(deck_weights.get(d, 1.0))), 2)) for d in normalized_pool)
                 if deck_weights

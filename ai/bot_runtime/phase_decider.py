@@ -294,10 +294,14 @@ def handle_block_phase(client, state: dict, turn_num: int, prompt_buttons: list)
         client.last_logged_combat_attack = (turn_num, chain_desc)
         client.opp_attacks_count += 1
         client.blocks_declared_count = 0
+        client.declared_blocks_link = set()
+        client.hand_blocks_declared = 0
         client.log(f"[COMBAT CHAIN] ⚔️ Ataque em Andamento: {chain_desc}")
 
     if not hasattr(client, "declared_blocks_link"):
         client.declared_blocks_link = set()
+    if not hasattr(client, "hand_blocks_declared"):
+        client.hand_blocks_declared = 0
 
     # ── Telemetria de Plano de Turno e Pivot ───────────────
     current_plan = client.policy_engine.strategy.analyze_turn_plan(state)
@@ -322,11 +326,20 @@ def handle_block_phase(client, state: dict, turn_num: int, prompt_buttons: list)
     unblocked = [b for b in chosen_blocks if (b[3], str(b[1])) not in client.declared_blocks_link]
     if unblocked:
         b_idx, b_id, b_name, b_action = unblocked[0]
-        client.declared_blocks_link.add((b_action, str(b_id)))
+        if b_action != 27 or not str(b_id).isdigit():
+            client.declared_blocks_link.add((b_action, str(b_id)))
         client.blocks_declared_count += 1
+        equip_names = {str(eq.get("cardNumber", "")).lower() for eq in state.get("playerEquipment", []) if isinstance(eq, dict)}
+        arsenal_names = {
+            str(a.get("cardNumber", "")).lower()
+            for a in (state.get("playerArsenal") or state.get("playerArse") or [])
+            if isinstance(a, dict)
+        }
+        b_name_low = str(b_name).lower()
+        if b_action == 27 and b_name_low not in equip_names and b_name_low not in arsenal_names:
+            client.hand_blocks_declared += 1
         if hasattr(client, "equipment_tracker"):
-            equip_names = {str(eq.get("cardNumber", "")).lower() for eq in state.get("playerEquipment", []) if isinstance(eq, dict)}
-            if str(b_name).lower() in equip_names:
+            if b_name_low in equip_names:
                 client.equipment_tracker.track_block(
                     hero=client.hero_name,
                     eq_name=b_name,
@@ -428,7 +441,9 @@ def handle_reaction_phase(client, state: dict, turn_num: int, turn_phase: str, p
         )
 
     # Verifica se já houve defesa com carta da mão neste elo de combate (CR 7.4.2a, CR 8.3.4b)
-    hand_defended = getattr(client, "blocks_declared_count", 0) >= 1
+    _hbd = getattr(client, "hand_blocks_declared", None)
+    _bdc = getattr(client, "blocks_declared_count", 0)
+    hand_defended = (_hbd >= 1) if isinstance(_hbd, int) else (isinstance(_bdc, int) and _bdc >= 1)
     if not hand_defended:
         combat_chain_cards = state.get("combatChain") or active_chain.get("reactions") or []
         equip_names = {str(eq.get("cardNumber", "")).lower() for eq in state.get("playerEquipment", []) if isinstance(eq, dict)}
@@ -624,7 +639,7 @@ def handle_reaction_phase(client, state: dict, turn_num: int, turn_phase: str, p
                 continue
 
             # ── Poda 1: Equipamentos de Prevenção / Defesa (Boots of Omniward, Ward, Barrier, Prevent) ──
-            is_prevention_eq = any(k in eq_name for k in ["boots_of_omni", "omniward", "barrier", "ward", "prevent", "spellvoid"])
+            is_prevention_eq = any(k in eq_name for k in ["boots_of_omni", "omniward", "barrier", "ward", "prevent", "spellvoid", "nullrune", "quell"])
             if is_prevention_eq:
                 # NUNCA ativar no vazio quando não há dano físico ou arcano sendo causado!
                 if opp_power <= 0 and arcane_dmg <= 0:

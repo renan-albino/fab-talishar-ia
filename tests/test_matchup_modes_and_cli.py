@@ -72,3 +72,20 @@ def test_orchestrator_custom_decks_and_mirror_mode():
         assert d1 in ["jarl", "levia", "cindra"]
 
     GPUTrainingOrchestrator.reset_instance()
+
+
+def test_matchup_engine_focus_mode():
+    """Valida que o modo focus inclui pool[0] em 100% dos pares (alternando P1/P2 + mirror)."""
+    engine = RoundRobinMatchupEngine(seed=42)
+    pool = ["levia", "jarl", "cindra"]
+
+    # Ciclo completo: (levia, levia) + 2 direções para cada oponente = 5 pares
+    pairs = [engine.next_pair(pool, mode="focus") for _ in range(5)]
+    assert all("levia" in pair for pair in pairs), f"Par sem anchor pool[0]: {pairs}"
+    assert set(pairs) == {
+        ("levia", "levia"),
+        ("levia", "jarl"),
+        ("jarl", "levia"),
+        ("levia", "cindra"),
+        ("cindra", "levia"),
+    }

@@ -15,8 +15,11 @@ foreach ($cardIDs as $id) {
     $name = GeneratedCardName($id);
     $is1h = GeneratedIs1H($id);
     $class = GeneratedCardClass($id);
+    $talent = GeneratedCardTalent($id);
+    $has_blood_debt = GeneratedHasBloodDebt($id);
     $slot = "Deck";
     if ($t === "C") $slot = "Hero";
+    elseif (in_array("D", explode(",", $t), true) || stripos($st, "demi-hero") !== false) $slot = "Demi-Hero";
     elseif ($t === "W") $slot = "Weapon";
     elseif ($t === "E") {
         if (strpos($st, "Head") !== false) $slot = "Head";
@@ -26,15 +29,18 @@ foreach ($cardIDs as $id) {
         elseif (strpos($st, "Off-Hand") !== false || strpos($st, "Quiver") !== false || strpos($st, "Companion") !== false) $slot = "Off-Hand";
         else $slot = "Equipment";
     }
-    $db[$id] = [
+    $entry = [
         "id" => $id,
         "name" => $name,
         "type" => $t,
         "subtype" => $st,
         "slot" => $slot,
         "is1h" => $is1h,
-        "class" => $class
+        "class" => $class,
+        "talent" => $talent
     ];
+    if ($has_blood_debt) $entry["has_blood_debt"] = true;
+    $db[$id] = $entry;
 }
 echo json_encode($db);
 """
@@ -111,12 +117,14 @@ def extract_from_local():
     ambushes = parse_match("GeneratedHasAmbush($cardID)", "GeneratedHasAmp($cardID)")
     battleworns = parse_match("GeneratedHasBattleworn($cardID)", "GeneratedHasBeatChest($cardID)")
     blade_breaks = parse_match("GeneratedHasBladeBreak($cardID)", "GeneratedHasBloodDebt($cardID)")
+    blood_debts = parse_match("GeneratedHasBloodDebt($cardID)", "GeneratedHasBoost($cardID)")
     tempers = parse_match("GeneratedHasTemper($cardID)", "GeneratedHasTheCrowdBoos($cardID)")
     arcane_barriers = parse_match("GeneratedHasArcaneBarrier($cardID)", "GeneratedArcaneBarrierAmount($cardID)")
     types = parse_match("GeneratedCardType($cardID)", "GeneratedPowerValue($cardID)")
     subtypes = parse_match("GeneratedCardSubtype($cardID)", "GeneratedCharacterHealth($cardID)")
     names = parse_match("GeneratedCardName($cardID)", "GeneratedPitchValue($cardID)")
     classes = parse_match("GeneratedCardClass($cardID)", "GeneratedCardTalent($cardID)")
+    talents = parse_match("GeneratedCardTalent($cardID)", "GeneratedCardType($cardID)")
     is1hs = parse_match("GeneratedIs1H($cardID)", "GeneratedCardClass($cardID)")
 
     all_ids = set(types.keys()) | set(names.keys()) | set(costs.keys())
@@ -126,6 +134,7 @@ def extract_from_local():
         st = subtypes.get(cid, "")
         slot = "Deck"
         if t == "C": slot = "Hero"
+        elif "D" in t.split(",") or "demi-hero" in st.lower(): slot = "Demi-Hero"
         elif t == "W": slot = "Weapon"
         elif t == "E":
             if "Head" in st: slot = "Head"
@@ -146,6 +155,7 @@ def extract_from_local():
             "slot": slot,
             "is1h": bool(is1hs.get(cid, False)),
             "class": classes.get(cid, "GENERIC"),
+            "talent": talents.get(cid, ""),
             "cost": cost_val,
         }
         if cid in powers and powers[cid] >= 0:
@@ -160,6 +170,8 @@ def extract_from_local():
             card_data["has_battleworn"] = True
         if cid in blade_breaks and blade_breaks[cid]:
             card_data["has_blade_break"] = True
+        if cid in blood_debts and blood_debts[cid]:
+            card_data["has_blood_debt"] = True
         if cid in tempers and tempers[cid]:
             card_data["has_temper"] = True
         if cid in ambushes and ambushes[cid]:

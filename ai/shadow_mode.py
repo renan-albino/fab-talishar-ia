@@ -306,10 +306,14 @@ def record(
     is_human: bool,
 ):
     """Grava o registro no SQLite."""
-    pre_state_json = json.dumps(pre_state) if is_human else None
-    diffs_json = json.dumps(diffs)
-
     try:
+        if is_human and isinstance(pre_state, dict):
+            clean_pre = {k: v for k, v in pre_state.items() if k != "opponent_tracker"}
+            pre_state_json = json.dumps(clean_pre, default=str)
+        else:
+            pre_state_json = json.dumps(pre_state, default=str) if is_human else None
+        diffs_json = json.dumps(diffs, default=str)
+
         with get_connection() as conn:
             cursor = conn.cursor()
             cursor.execute(

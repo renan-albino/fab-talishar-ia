@@ -64,6 +64,8 @@ def should_trigger_survival_block(
     survival_hp_threshold: int = 6,
     hero_name: str = "generic",
     strategy: Any = None,
+    has_go_again: bool = False,
+    opp_hand_count: int = 0,
     **kwargs
 ) -> bool:
     """
@@ -104,10 +106,17 @@ def should_trigger_survival_block(
 
     # Em zona de risco crítico (HP <= 10), contra ataques com Go-Again e oponente com cartas na mão,
     # a ameaça cumulativa de múltiplos ataques na cadeia é letal no mesmo turno.
-    if isinstance(state_or_hp, dict) and my_hp <= 10:
-        opp_hand_count = int(state_or_hp.get("opponentHandCount", state_or_hp.get("theirHandCount", 0)))
-        incoming_ga = bool(active_chain.get("goAgain") or "go again" in str(active_chain.get("keywords", [])).lower().replace("_", " "))
-        if incoming_ga and opp_hand_count >= 1:
+    if my_hp <= 10:
+        if isinstance(state_or_hp, dict):
+            if not opp_hand_count:
+                opp_hand_count = int(state_or_hp.get("opponentHandCount", state_or_hp.get("theirHandCount", 0)))
+            if not has_go_again:
+                has_go_again = bool(
+                    active_chain.get("goAgain")
+                    or active_chain.get("hasGoAgain")
+                    or "go again" in str(active_chain.get("keywords", [])).lower().replace("_", " ")
+                )
+        if has_go_again and opp_hand_count >= 1:
             return True
 
     if not has_dangerous_on_hit:
@@ -186,6 +195,13 @@ def analyze_turn_plan(
         resources = actual_state.get("playerResources", [0, 0])
         floating_res = int(resources[0]) if isinstance(resources, list) and resources else 0
 
+    opp_hand_count = int(actual_state.get("opponentHandCount", actual_state.get("theirHandCount", 0)))
+    has_go_again = bool(
+        active_chain.get("goAgain")
+        or active_chain.get("hasGoAgain")
+        or "go again" in str(active_chain.get("keywords", [])).lower().replace("_", " ")
+    )
+
     # 1. Modo Sobrevivência Flexível: avalia letalidade e valor
     if should_trigger_survival_block(
         my_hp,
@@ -195,7 +211,9 @@ def analyze_turn_plan(
         hand=hand,
         floating_res=floating_res,
         hero_name=actual_hero,
-        strategy=strategy
+        strategy=strategy,
+        has_go_again=has_go_again,
+        opp_hand_count=opp_hand_count,
     ):
         return TurnPlan(
             plan_type="SURVIVAL_BLOCK",

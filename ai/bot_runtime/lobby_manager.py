@@ -28,7 +28,9 @@ def get_opponent_info(client) -> tuple[str, str]:
         )
         if res.status_code == 200:
             data = res.json()
-            opp_hero = data.get("opponentHero", "")
+            opp_hero = data.get("theirHero") or data.get("opponentHero") or ""
+            if str(opp_hero).strip().lower() == "cardback":
+                opp_hero = ""
             if not opp_hero:
                 p1 = data.get("player1", {})
                 p2 = data.get("player2", {})
@@ -36,6 +38,8 @@ def get_opponent_info(client) -> tuple[str, str]:
                     opp_hero = p2.get("hero", "")
                 else:
                     opp_hero = p1.get("hero", "")
+                if str(opp_hero).strip().lower() == "cardback":
+                    opp_hero = ""
             if opp_hero:
                 meta = client.get_card_meta(opp_hero)
                 return opp_hero, meta.get("class", "").lower()
@@ -150,7 +154,10 @@ def wait_for_opponent_and_start(client) -> bool:
                 ldata = lres.json()
                 status = ldata.get("gameStatus", 0)
 
-                if p2_present or ldata.get("opponentHero") or status >= 2:
+                opp_hero_val = ldata.get("theirHero") or ldata.get("opponentHero") or ""
+                if str(opp_hero_val).strip().lower() == "cardback":
+                    opp_hero_val = ""
+                if p2_present or opp_hero_val or status >= 2:
                     if ldata.get("amIChoosingFirstPlayer") and not first_player_chosen:
                         client.log(f"[HOST] Bot venceu o dado! Enviando escolha 'Go First'...")
                         client.choose_first_player()

@@ -1116,7 +1116,7 @@ if __name__ == "__main__":
     parser.add_argument("--sprt-interval-epochs", type=int, default=5, help="Epochs between SPRT gating checks when --league-daemon is enabled (default: 5)")
     parser.add_argument("--curriculum", action="store_true", help="Weight matchup sampling toward low-winrate and under-sampled decks")
     parser.add_argument("--decks", type=str, default=None, help="Lista de decks separados por vírgula (ex: jarl,levia,cindra)")
-    parser.add_argument("--matchup-mode", type=str, choices=["cross", "mirror", "mixed"], default="cross", help="Modo de pareamento: cross (todos contra todos), mirror (apenas espelhados) ou mixed")
+    parser.add_argument("--matchup-mode", type=str, choices=["cross", "mirror", "mixed", "focus"], default="cross", help="Modo de pareamento: cross (todos contra todos), mirror (apenas espelhados), mixed ou focus (deck[0] vs todos)")
     args = parser.parse_args()
 
     if args.max_resources:

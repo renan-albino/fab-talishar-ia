@@ -72,12 +72,17 @@ def score_choice_candidate(client, candidate, turn_phase: str = "", state: dict 
     p_title = str(popup_obj.get("title") or popup_obj.get("caption") or popup_obj.get("text") or "").lower()
     p_prompt = str(state.get("promptText") or "").lower()
 
-    # Contexto de Sinking / Bottom / Discard
+    # Contexto de Sinking / Bottom / Discard / Banish de Cemitério
     is_sink = any(k in p_title or k in p_prompt for k in ["sink", "bottom", "providence"])
+    is_banish_prompt = "banish" in p_title or "banish" in p_prompt
+    is_gy_choice = turn_phase in ("CHOOSEDISCARD", "MAYCHOOSEDISCARD", "MULTICHOOSEDISCARD")
     is_self_discard = (
-        ("DISCARD" in turn_phase and turn_phase not in ("CHOOSEDISCARD", "MAYCHOOSEDISCARD"))
-        or "discard" in p_title
-        or "discard" in p_prompt
+        not is_banish_prompt
+        and (
+            ("DISCARD" in turn_phase and turn_phase not in ("CHOOSEDISCARD", "MAYCHOOSEDISCARD"))
+            or "discard" in p_title
+            or "discard" in p_prompt
+        )
     )
 
     # Identificar se o candidato é do Arsenal
@@ -135,6 +140,19 @@ def score_choice_candidate(client, candidate, turn_phase: str = "", state: dict 
         elif any(a_name in c_name for a_name in ["anka", "chum", "scooba"]):
             score += 20.0  # Aliado intermediário
 
+
+    # Levia / Shadow Brute: ao banir cartas do cemitério, priorizar fortemente cartas de poder 6+
+    # para ativar a habilidade da Levia e desligar Blood Debt na End Phase (CR 8.5.8).
+    if is_banish_prompt or is_gy_choice:
+        hero_low = str(state.get("playerHero") or state.get("hero") or getattr(client, "hero_name", "")).lower()
+        if "levia" in hero_low:
+            c_power = int(c_info.get("power", 0))
+            c_text = str(c_info.get("text", "")).lower()
+            c_kws = str(c_info.get("keywords", "")).lower()
+            has_bd = "blood debt" in c_text or "blood debt" in c_kws
+            if c_power >= 6:
+                return 60.0 + float(c_power) - (5.0 if has_bd else 0.0)
+            return -15.0 if has_bd else float(c_power)
 
     # Se for para descartar ou afundar (e não era para salvar o Arsenal):
     # Inverte o score para descartar/afundar a PIOR carta (ciclando e preservando peças nobres)
